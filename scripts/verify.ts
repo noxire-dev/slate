@@ -72,6 +72,17 @@ writeFileSync(at("one.md"), "# One\n\nrewritten by an agent\n");
 await slate.until(`${editor}.includes('rewritten by an agent')`, "the open tab to follow its file");
 check("an open file follows a rewrite on disk", true);
 
+// Look at a rewritten file and leave in the same breath, before its new text has been read.
+await slate.evaluate(click("two.ts"));
+await slate.until(selected("two.ts"));
+await Bun.sleep(200);
+writeFileSync(at("one.md"), "# One\n\nrewritten by an agent, twice\n");
+await slate.evaluate(`(${click("one.md")}, ${click("two.ts")})`);
+await Bun.sleep(300);
+await slate.evaluate(click("one.md"));
+await slate.until(`${editor}.includes('twice')`, "the newest text after a quick look away");
+check("a file that reloads while the user looks away is not shown stale", true);
+
 await slate.press("ctrl+n");
 await slate.type("closed by mistake");
 await Bun.sleep(600);

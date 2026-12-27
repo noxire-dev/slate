@@ -261,10 +261,11 @@ async function checkDisk() {
   if (!tab.path) return;
   sync();
   const before = readingAt.get(tab.id);
-  if ((await session.refresh(tab.id, true)) === "same" || tab !== session.active) return renderRule();
+  const found = await session.refresh(tab.id, true);
+  if (found === "reloaded") editor.drop(tab.id); // even if the user has moved on: its editor text is stale
+  if (found === "same" || tab !== session.active) return renderRule();
   // Reloaded or conflicting. A reload replaces the text, so the editor's copy of this tab is stale.
   if (!tab.conflict) {
-    editor.drop(tab.id);
     editor.show(tab);
     if (before !== undefined) readingAt.set(tab.id, before);
     flip();
