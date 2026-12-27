@@ -40,6 +40,9 @@ round() { # <name> <the byte that says where the key is>
   timeout 10 "$slate" add "$note" || fail "$1: the second launch did not hand over"
   sleep 1
   local before; before=$(stat -c %Y.%y "$data")
+  # Typed and closed inside the 400 ms slate waits before it saves on its own.
+  xdotool search --onlyvisible --name '^slate$' windowactivate --sync
+  xdotool type --delay 0 "last words"
   wmctrl -c slate
   until_true 10 "$1: still running after its window closed" bash -c "! kill -0 $pid"
   wait "$pid" || fail "$1: exit code $?"

@@ -56,7 +56,7 @@ Run from the repo root unless noted.
 
 - `bun test` prints `24 pass` and `0 fail` (as of 2026-12-27; the count grows).
 - `bunx tsc --noEmit` prints nothing.
-- `cargo test` in `src-tauri/` ends `test result: ok. 15 passed; 0 failed`.
+- `cargo test` in `src-tauri/` ends `test result: ok. 16 passed; 0 failed`.
 - The real Windows exe, on made-up tabs. The bench identifier gives it its own data folder and single-instance lock:
   `bunx tauri build --no-bundle --config scripts/bench.conf.json`, then `bun scripts/verify.ts <exe> [folder for
   screenshots]` ends `all passed`, and `bun scripts/bench.ts <exe>` prints timings. Both need every slate window closed.

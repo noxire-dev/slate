@@ -59,6 +59,8 @@ const IN_PAGE = `(async () => {
   const reads = [timed(() => face('read'))]; await sleep(700);
   const back = [];
   for (let i = 0; i < 3; i++) { down(3); await sleep(250); back.push(timed(() => down(2))); await sleep(250); }
+  face('write'); // the next run starts from what this one leaves
+  await sleep(500);
   return { key: median(keys), flush, switch: median(switches), settle: median(after), read: reads[0], reread: median(back) };
 })()`;
 

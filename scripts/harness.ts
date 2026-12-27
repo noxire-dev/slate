@@ -8,7 +8,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join, resolve } from "node:path";
 
 const ID = "dev.mirako.slate.bench";
-const PORT = 9345;
+/** A new one per launch, or a quick restart finds the page of the run before, on its way out. */
+let port = 9300 + Math.floor(Math.random() * 500);
 export const data = join(process.env.LOCALAPPDATA!, ID);
 export const files = join(process.env.TEMP!, "slate-bench-files");
 export const exe = resolve(process.argv.find((arg) => /slate[^\\/]*\.exe$/.test(arg)) ?? "src-tauri/target/release/slate.exe");
@@ -26,7 +27,18 @@ export const visible = () => {
 if (visible()) throw new Error("A slate window is open. Close it first: the window is found by its title.");
 
 export function clean() {
-  for (const dir of [data, files]) rmSync(dir, { recursive: true, force: true });
+  for (const dir of [data, files]) {
+    // WebView2's helper processes hold the folder for a moment after slate is gone.
+    for (let left = 25; ; left--) {
+      try {
+        rmSync(dir, { recursive: true, force: true });
+        break;
+      } catch (error) {
+        if (!left) throw error;
+        Bun.sleepSync(200);
+      }
+    }
+  }
 }
 /** Writes a tab set. `settings` too, if given. */
 export function seed(session: { active: string; tabs: object[] }, settings?: object) {
@@ -36,23 +48,37 @@ export function seed(session: { active: string; tabs: object[] }, settings?: obj
   if (settings) writeFileSync(join(data, "settings.json"), JSON.stringify(settings));
 }
 
+let doing = "nothing yet";
+// Killed from outside, a run leaves its window behind. So it gives up by itself, and cleans up.
+setTimeout(() => (console.error(`gave up while ${doing}`), process.exit(1)), Number(process.env.LIMIT ?? 120) * 1000).unref();
+
 export async function start(args: string[] = []) {
+  port++;
   const started = performance.now();
   const app = Bun.spawn([exe, ...args], {
-    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
+    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` },
     stdout: "ignore",
     stderr: "ignore",
   });
-  process.on("exit", () => app.kill()); // a failed check must not leave its window open
+  /** With WebView2's helper processes, which outlive slate otherwise and keep its folder locked. */
+  const killAll = () => {
+    if (app.exitCode !== null) return;
+    const helpers = `Get-CimInstance Win32_Process -Filter "ParentProcessId=${app.pid}" | ForEach-Object { taskkill /T /F /PID $_.ProcessId }`;
+    Bun.spawnSync(["powershell", "-NoProfile", "-Command", `${helpers}; taskkill /T /F /PID ${app.pid}`]);
+  };
+  process.on("exit", killAll); // a failed check must not leave its window open
+  doing = "waiting for the window";
   while (!visible()) await Bun.sleep(1);
+  doing = "looking for the page";
   const launch = performance.now() - started;
 
   let url = "";
   while (!url) {
-    const found = await fetch(`http://127.0.0.1:${PORT}/json`).then((r) => r.json(), () => []);
+    const found = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json(), () => []);
     url = found.find((page: { type: string }) => page.type === "page")?.webSocketDebuggerUrl ?? "";
     if (!url) await Bun.sleep(20);
   }
+  doing = `connecting to ${url}`;
   const socket = new WebSocket(url);
   await new Promise((done) => (socket.onopen = done));
   let last = 0;
@@ -64,6 +90,8 @@ export async function start(args: string[] = []) {
   };
   socket.onclose = () => { for (const done of waiting.values()) done({ error: "the page closed" }); };
   const send = async (method: string, params: object = {}) => {
+    doing = `${method} ${JSON.stringify(params).slice(0, 120)}`;
+    if (socket.readyState !== WebSocket.OPEN) throw new Error("the page is gone");
     const reply = await new Promise<any>((done) => {
       waiting.set(++last, done);
       socket.send(JSON.stringify({ id: last, method, params }));
@@ -74,7 +102,9 @@ export async function start(args: string[] = []) {
   };
   const evaluate = async (expression: string) =>
     (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result.value;
-  while (!(await evaluate("document.querySelectorAll('[role=tab]').length"))) await Bun.sleep(20);
+  // A question asked while the page is still being loaded may never be answered, so ask again.
+  const ready = () => Promise.race([evaluate("document.querySelectorAll('[role=tab]').length"), Bun.sleep(300).then(() => 0)]);
+  while (!(await ready().catch(() => 0))) await Bun.sleep(20);
   const own = launch - ((await evaluate("performance.timeOrigin")) - (performance.timeOrigin + started));
 
   return {
@@ -106,15 +136,16 @@ export async function start(args: string[] = []) {
     },
     async quit() {
       await evaluate("document.getElementById('quit').click()").catch(() => {});
+      doing = "waiting for slate to exit";
       const closed = await Promise.race([app.exited.then(() => true), Bun.sleep(6000).then(() => false)]);
-      if (!closed) app.kill();
+      if (!closed) killAll();
       while (visible()) await Bun.sleep(20);
       await Bun.sleep(300); // WebView2's own processes let go of the port a moment later
       return closed;
     },
     /** Pulls the plug, the way a crash or a power cut would. */
     async kill() {
-      app.kill();
+      killAll();
       await app.exited;
       while (visible()) await Bun.sleep(20);
       await Bun.sleep(600);

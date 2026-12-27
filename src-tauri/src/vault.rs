@@ -3,7 +3,8 @@
 //! A copy of the file (a backup sweep, a synced folder, another account, a pulled disk) is
 //! unreadable. Malware running as the same user is not stopped: slate itself has to read the file.
 //!
-//! Windows seals with DPAPI, which keeps the key itself. macOS and Linux seal with a random key of
+//! Windows seals with DPAPI, which keeps the key itself. A big tab set gets a random key, and only
+//! that key goes through DPAPI. macOS and Linux seal with a random key of
 //! slate's own (`Keyed`), kept in the Keychain or the Secret Service.
 
 #[cfg(any(not(windows), test))]
@@ -48,6 +49,10 @@ pub fn platform(dir: &std::path::Path) -> Box<dyn Vault> {
 #[cfg(windows)]
 mod dpapi {
     use super::{OpenError, Vault};
+    use chacha20poly1305::{
+        aead::{Aead, Generate, KeyInit},
+        Key, XChaCha20Poly1305, XNonce,
+    };
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Cryptography::{
@@ -55,6 +60,12 @@ mod dpapi {
     };
 
     const MAGIC: &[u8] = b"slate-dpapi1\n";
+    /// On disk: this, the length of the locked key (u32, little-endian), the locked key, the
+    /// 24-byte nonce, the text. The key is new for every write.
+    const MAGIC_BIG: &[u8] = b"slate-dpapi2\n";
+    /// DPAPI needs some 300 ms for 6 MB, at launch and after every typing pause. Below this size it
+    /// takes a few, and the file stays one that slate 0.1.0 can read.
+    const BIG: usize = 256 * 1024;
     /// Ties the blob to slate, so another app's DPAPI call can't open it by accident.
     const ENTROPY: &[u8] = b"dev.mirako.slate";
 
@@ -66,18 +77,42 @@ mod dpapi {
         }
 
         fn seal(&mut self, text: &str) -> Result<Vec<u8>, String> {
+            if text.len() > BIG {
+                return seal_big(text);
+            }
             let mut out = MAGIC.to_vec();
             out.extend(protect(text.as_bytes())?);
             Ok(out)
         }
 
         fn open(&mut self, bytes: &[u8]) -> Result<(String, bool), OpenError> {
+            if let Some(rest) = bytes.strip_prefix(MAGIC_BIG) {
+                let text = open_big(rest).and_then(|plain| String::from_utf8(plain).ok()).ok_or(OpenError::Unreadable)?;
+                return Ok((text, true));
+            }
             let (plain, sealed) = match bytes.strip_prefix(MAGIC) {
                 Some(blob) => (unprotect(blob).map_err(|_| OpenError::Unreadable)?, true),
                 None => (bytes.to_vec(), false),
             };
             String::from_utf8(plain).map(|text| (text, sealed)).map_err(|_| OpenError::Unreadable)
         }
+    }
+
+    fn seal_big(text: &str) -> Result<Vec<u8>, String> {
+        let failed = |e| format!("could not encrypt: {e}");
+        let key = Key::try_generate().map_err(|e| failed(e.to_string()))?;
+        let nonce = XNonce::try_generate().map_err(|e| failed(e.to_string()))?;
+        let locked = protect(&key)?;
+        let sealed = XChaCha20Poly1305::new(&key).encrypt(&nonce, text.as_bytes()).map_err(|e| failed(e.to_string()))?;
+        Ok([MAGIC_BIG, &(locked.len() as u32).to_le_bytes(), &locked, &nonce, &sealed].concat())
+    }
+
+    fn open_big(rest: &[u8]) -> Option<Vec<u8>> {
+        let (length, rest) = rest.split_first_chunk::<4>()?;
+        let (locked, rest) = rest.split_at_checked(u32::from_le_bytes(*length) as usize)?;
+        let (nonce, sealed) = rest.split_first_chunk::<24>()?;
+        let key: [u8; 32] = unprotect(locked).ok()?.try_into().ok()?;
+        XChaCha20Poly1305::new(&key.into()).decrypt(&XNonce::from(*nonce), sealed).ok()
     }
 
     fn blob(bytes: &[u8]) -> CRYPT_INTEGER_BLOB {
@@ -316,6 +351,26 @@ mod tests {
         assert_eq!(vault.open(&sealed).unwrap(), (TEXT.to_string(), true));
         assert_eq!(vault.open(TEXT.as_bytes()).unwrap(), (TEXT.to_string(), false));
         assert_eq!(vault.open(b"slate-dpapi1\ngarbage"), Err(OpenError::Unreadable));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_big_tab_set_round_trips_and_any_damage_is_noticed() {
+        let mut vault = platform(std::path::Path::new("."));
+        let text = format!("{{\"tabs\":\"{}\"}}", "hunter2 é ".repeat(60_000));
+        let sealed = vault.seal(&text).unwrap();
+        assert!(sealed.starts_with(b"slate-dpapi2\n"));
+        assert!(!sealed.windows(7).any(|w| w == b"hunter2"));
+        assert!(vault.open(&sealed) == Ok((text.clone(), true)));
+        assert_ne!(sealed, vault.seal(&text).unwrap());
+        for at in [13, 40, sealed.len() / 2, sealed.len() - 1] {
+            let mut bent = sealed.clone();
+            bent[at] ^= 1;
+            assert!(vault.open(&bent) == Err(OpenError::Unreadable), "byte {at}");
+        }
+        for cut in [13, 15, 60, 300, sealed.len() - 1] {
+            assert!(vault.open(&sealed[..cut]) == Err(OpenError::Unreadable), "cut at {cut}");
+        }
     }
 
     fn folder(name: &str) -> std::path::PathBuf {

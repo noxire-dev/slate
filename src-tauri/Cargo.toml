@@ -24,6 +24,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-opener = "2.5.5"
 tauri-plugin-clipboard-manager = "2"
+chacha20poly1305 = "0.11"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
@@ -34,7 +35,6 @@ panic = "abort"
 strip = true
 
 [target."cfg(not(windows))".dependencies]
-chacha20poly1305 = "0.11"
 fontdb = "0.24"
 
 # The two key stores directly rather than through keyring 4: slate has to tell "locked" from "absent"
@@ -48,10 +48,6 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 [target."cfg(all(unix, not(target_os = \"macos\")))".dependencies]
 secret-service = { version = "5.2", features = ["rt-async-io-crypto-rust"] }
 zbus = { version = "5", default-features = false }
-
-# The tests cover the macOS and Linux encryption on Windows too.
-[target."cfg(windows)".dev-dependencies]
-chacha20poly1305 = "0.11"
 
 [target."cfg(windows)".dependencies]
 dwrote = "0.11.5"
