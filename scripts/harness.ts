@@ -128,18 +128,18 @@ export async function start(args: string[] = []) {
     evaluate,
     async until(expression: string, what = expression) {
       for (const end = Date.now() + 4000; Date.now() < end; await Bun.sleep(30)) if (await evaluate(`Boolean(${expression})`)) return;
-      const seen = await evaluate("[...document.querySelectorAll('[role=tab]')].map((t) => (t.ariaSelected === 'true' ? '>' : '') + t.className + ':' + t.textContent).join(' | ') + ' // ' + document.getElementById('where').textContent + ' // ' + document.querySelector('.cm-content').innerText.slice(0, 200)");
+      const seen = await evaluate("[...document.querySelectorAll('[role=tab]')].map((t) => (t.ariaSelected === 'true' ? '>' : '') + t.className + ':' + t.textContent).join(' | ') + ' // ' + document.getElementById('state').textContent + ' // ' + document.getElementById('where').textContent + ' // focus: ' + document.activeElement?.className + ' // ' + document.querySelector('.cm-content').innerText.slice(0, 200)");
       throw new Error(`waited 4 s for: ${what}\non screen: ${seen}`);
     },
-    /** A key press as the browser sees one. `keys` is e.g. "ctrl+shift+t". */
+    /**
+     * A key press, e.g. "ctrl+shift+t", given to the page itself: WebView2 drops keys that come over
+     * the debug port while its window isn't in front.
+     */
     async press(keys: string) {
       const parts = keys.split("+");
       const key = parts.pop()!;
-      const modifiers = (parts.includes("alt") ? 1 : 0) + (parts.includes("ctrl") ? 2 : 0) + (parts.includes("shift") ? 8 : 0);
-      const code = key.length === 1 ? key.toUpperCase().charCodeAt(0) : ({ Escape: 27, Enter: 13, Tab: 9 } as Record<string, number>)[key];
-      const event = { modifiers, key, code: key.length === 1 ? `Key${key.toUpperCase()}` : key, windowsVirtualKeyCode: code };
-      await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...event });
-      await send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
+      const event = { key, code: key.length === 1 ? `Key${key.toUpperCase()}` : key, ctrlKey: parts.includes("ctrl"), shiftKey: parts.includes("shift"), altKey: parts.includes("alt"), bubbles: true, cancelable: true };
+      await evaluate(`void (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", ${JSON.stringify(event)}))`);
     },
     type: (text: string) => send("Input.insertText", { text }),
     async shot(path: string) {
