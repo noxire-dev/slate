@@ -80,7 +80,7 @@ Open:
 
 What did it: the font list is only asked for by Settings; only the tab on screen is read at launch; a rendered page is kept and built from the top; blocks off screen in long pages have no layout; state files cross as bytes; DPAPI locks a key instead of megabytes. Typing was already about 1 ms.
 
-Found on the way and fixed, each with a check in `session.test.ts` or `scripts/verify.ts`: text typed while a file was opening could miss the saved session until its tab was looked at again; a file rewritten within a second of switching to its tab never reloaded; the editor lost its scroll position on every tab switch.
+Found on the way and fixed, each with a check in `session.test.ts` or `scripts/verify.ts`: text typed while a file was opening could miss the saved session until its tab was looked at again; a file rewritten within a second of switching to its tab never reloaded; the editor lost its scroll position on every tab switch. The list of allowed files made on a first run was never written, so the next launch asked for every file again.
 
 ## macOS and Linux (2026-12-27)
 

@@ -32,7 +32,7 @@ agents write. It is meant for public release, so strangers install it. `PRODUCT.
 5. **No network.** Do not add a fetch, an update check, telemetry or a CDN font. The CSP in `tauri.conf.json`
    allows none, and the README promises none.
 6. **The editor may not hold the active tab.** While a sleeping tab is read, the view still shows the previous one. Take
-   text through `sync()` / `shownTab()`, never by assuming `session.active`. Replaced a tab's text? `editor.drop(id)` first.
+   text through `sync()` / `shownTab()`, never by assuming `session.active`. Replaced a tab's text? Call `retake(tab)`.
 7. Other agents may be working in this repo. Check `git status` before committing and commit only your own files.
 
 ## Hit every surface
@@ -59,7 +59,8 @@ Run from the repo root unless noted.
 - `cargo test` in `src-tauri/` ends `test result: ok. 16 passed; 0 failed`.
 - The real Windows exe, on made-up tabs. The bench identifier gives it its own data folder and single-instance lock:
   `bunx tauri build --no-bundle --config scripts/bench.conf.json`, then `bun scripts/verify.ts <exe> [folder for
-  screenshots]` ends `all passed`, and `bun scripts/bench.ts <exe>` prints timings. Both need every slate window closed.
+  screenshots]` ends `all passed`, and `bun scripts/bench.ts <exe>` prints timings. Both need every slate window closed, and
+  show a test window for up to a minute.
   Set `CARGO_TARGET_DIR` for that build, or it replaces the normal `slate.exe`.
 - `.github/workflows/ci.yml` builds, tests and smoke-tests all three systems on every push. It is the only place macOS runs.
 - `bun run tauri build` builds the installer into `src-tauri/target/release/bundle/nsis/`. It is slow; run it only

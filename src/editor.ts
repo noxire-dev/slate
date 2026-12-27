@@ -137,7 +137,10 @@ export class Editor {
     if (place) this.view.dispatch({ effects: place });
   }
 
-  /** Forgets a tab whose text was replaced or closed. What the view still holds is no longer that tab's. */
+  /**
+   * Forgets a tab whose text was replaced or closed. What the view still holds is then nobody's, and
+   * typing into it is lost: if the tab is on screen, `show` one in the same breath (see `retake` in main.ts).
+   */
   drop(id: string) {
     if (id === this.shown) this.shown = "";
     this.states.delete(id);

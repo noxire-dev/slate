@@ -255,21 +255,23 @@ function renderRule() {
 
 // ---- Files that change underneath us: an agent rewriting the plan you have open ----
 
+/** The tab's text was replaced from disk. Whatever the editor holds of it is stale, and is swapped at once. */
+function retake(tab: Tab) {
+  const onView = editor.shown === tab.id;
+  editor.drop(tab.id);
+  if (!onView) return;
+  editor.show(tab);
+  if (tab === session.active) flip();
+}
+
 /** Brings the active tab up to date with its file, or flags the conflict if it has unsaved edits. */
 async function checkDisk() {
   const tab = session.active;
   if (!tab.path) return;
   sync();
-  const before = readingAt.get(tab.id);
   const found = await session.refresh(tab.id, true);
-  if (found === "reloaded") editor.drop(tab.id); // even if the user has moved on: its editor text is stale
+  if (found === "reloaded") retake(tab); // even if the user has moved on
   if (found === "same" || tab !== session.active) return renderRule();
-  // Reloaded or conflicting. A reload replaces the text, so the editor's copy of this tab is stale.
-  if (!tab.conflict) {
-    editor.show(tab);
-    if (before !== undefined) readingAt.set(tab.id, before);
-    flip();
-  }
   render();
 }
 
@@ -297,11 +299,12 @@ const openFiles = async (paths?: string[]) => receive({ files: paths ?? (await s
 async function fileInto(target: Session, launch: Launch) {
   const onScreen = target === session;
   const known = new Set(target.tabs);
+  const before = new Map(target.tabs.map((tab) => [tab, tab.text]));
   for (const path of launch.files) {
     const arriving = launch.scratch ? target.adopt(path, !launch.background) : target.open(path, !launch.background);
     const tab = await arriving.catch(report);
     if (!tab) continue;
-    if (onScreen && known.has(tab) && !tab.dirty) editor.drop(tab.id); // it may just have been reloaded from disk
+    if (onScreen && known.has(tab) && !tab.dirty && before.get(tab) !== tab.text) retake(tab);
     const markdown = launch.scratch || /\.(md|markdown|mdx)$/i.test(path);
     if (launch.read || (!known.has(tab) && settings.readMarkdown && markdown)) tab.reading = true;
     if (launch.background && !(onScreen && tab.id === target.activeId)) tab.unread = true;
@@ -404,7 +407,7 @@ async function save(saveAs = false, to?: string): Promise<boolean> {
   const before = tab.text;
   if (!(await session.save(tab.id, saveAs, to))) return false;
   // Saving an unedited tab whose file had just been rewritten takes the new text instead.
-  if (tab.text !== before && !tab.dirty && editor.shown === tab.id) (editor.drop(tab.id), show(tab.id));
+  if (tab.text !== before && !tab.dirty && editor.shown === tab.id) retake(tab);
   void editor.setLanguage(tab);
   await flush();
   return true;

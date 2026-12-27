@@ -49,6 +49,10 @@ fn load_grants(app: &AppHandle) -> grants::Grants {
             }
         }
     }
+    // Kept now, not at the next grant: the tab sets are about to be encrypted, and can't be read here again.
+    if let Ok(json) = serde_json::to_string(&seeded) {
+        let _ = fs::write(file, json);
+    }
     seeded
 }
 

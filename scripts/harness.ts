@@ -18,6 +18,9 @@ if (!existsSync(exe) || !readFileSync(exe).includes(ID)) throw new Error(`${exe}
 const user32 = dlopen("user32.dll", {
   FindWindowW: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.u64 },
   IsWindowVisible: { args: [FFIType.u64], returns: FFIType.i32 },
+  EnableWindow: { args: [FFIType.u64, FFIType.i32], returns: FFIType.i32 },
+  GetForegroundWindow: { args: [], returns: FFIType.u64 },
+  SetForegroundWindow: { args: [FFIType.u64], returns: FFIType.i32 },
 }).symbols;
 const windowTitle = Buffer.from("slate\0", "utf16le");
 export const visible = () => {
@@ -54,6 +57,7 @@ setTimeout(() => (console.error(`gave up while ${doing}`), process.exit(1)), Num
 
 export async function start(args: string[] = []) {
   port++;
+  const usersWindow = user32.GetForegroundWindow();
   const started = performance.now();
   const app = Bun.spawn([exe, ...args], {
     env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` },
@@ -71,16 +75,26 @@ export async function start(args: string[] = []) {
   while (!visible()) await Bun.sleep(1);
   doing = "looking for the page";
   const launch = performance.now() - started;
+  // Someone may be working on this machine. Their typing must not land here, nor their focus stay here.
+  user32.EnableWindow(user32.FindWindowW(null, ptr(windowTitle)), 0);
+  user32.SetForegroundWindow(usersWindow);
 
-  let url = "";
-  while (!url) {
+  // The first page to answer may be a blank one WebView2 is about to replace. It then never
+  // answers, so look again until a page has tabs.
+  let socket!: WebSocket;
+  for (let ready = false; !ready; ) {
     const found = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json(), () => []);
-    url = found.find((page: { type: string }) => page.type === "page")?.webSocketDebuggerUrl ?? "";
-    if (!url) await Bun.sleep(20);
+    const url = found.find((page: { type: string }) => page.type === "page")?.webSocketDebuggerUrl;
+    if (!url) { await Bun.sleep(20); continue; }
+    socket = new WebSocket(url);
+    const probe = new Promise<boolean>((done) => {
+      socket.onopen = () => socket.send(JSON.stringify({ id: 0, method: "Runtime.evaluate", params: { expression: "document.querySelectorAll('[role=tab]').length > 0", returnByValue: true } }));
+      socket.onmessage = (e) => done(JSON.parse(e.data).result?.result?.value === true);
+      socket.onerror = () => done(false);
+    });
+    ready = await Promise.race([probe, Bun.sleep(400).then(() => false)]);
+    if (!ready) (socket.close(), await Bun.sleep(20));
   }
-  doing = `connecting to ${url}`;
-  const socket = new WebSocket(url);
-  await new Promise((done) => (socket.onopen = done));
   let last = 0;
   const waiting = new Map<number, (reply: any) => void>();
   socket.onmessage = (e) => {
@@ -102,9 +116,7 @@ export async function start(args: string[] = []) {
   };
   const evaluate = async (expression: string) =>
     (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result.value;
-  // A question asked while the page is still being loaded may never be answered, so ask again.
-  const ready = () => Promise.race([evaluate("document.querySelectorAll('[role=tab]').length"), Bun.sleep(300).then(() => 0)]);
-  while (!(await ready().catch(() => 0))) await Bun.sleep(20);
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true }); // the page acts as if it had the focus
   const own = launch - ((await evaluate("performance.timeOrigin")) - (performance.timeOrigin + started));
 
   return {

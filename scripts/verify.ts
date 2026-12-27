@@ -4,7 +4,7 @@
 //   bun scripts/verify.ts [path to slate.exe] [folder for screenshots]
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { clean, files, seed, start } from "./harness";
+import { clean, exe, files, seed, start } from "./harness";
 
 const shots = process.argv.slice(2).find((arg) => !arg.endsWith(".exe"));
 let failed = 0;
@@ -71,6 +71,29 @@ await Bun.sleep(200);
 writeFileSync(at("one.md"), "# One\n\nrewritten by an agent\n");
 await slate.until(`${editor}.includes('rewritten by an agent')`, "the open tab to follow its file");
 check("an open file follows a rewrite on disk", true);
+
+// An agent queues the very file on screen, unchanged and then rewritten. What is typed next is still this tab's.
+const add = (path: string) => Bun.spawn([exe, "add", path]).exited;
+await add(at("one.md"));
+await Bun.sleep(300);
+await slate.type("AFTERADD ");
+await slate.until("document.getElementById('state').textContent.startsWith('Edited')", "typing after `slate add` of the open file to count as an edit");
+await Bun.sleep(600);
+await slate.kill();
+slate = await start();
+await slate.evaluate(click("one.md"));
+await slate.until(`${editor}.includes('AFTERADD')`, "text typed after `slate add` of the open file to survive a crash");
+check("typing goes on being saved after an agent queues the file on screen", true);
+await slate.press("ctrl+s");
+await slate.until("document.getElementById('state').textContent.startsWith('Saved')");
+writeFileSync(at("one.md"), "# One\n\nqueued with new text, rewritten\n");
+await add(at("one.md"));
+await slate.until(`${editor}.includes('queued with new text')`, "the new text of a queued file that is on screen");
+await slate.type("AGAIN ");
+await slate.until("document.getElementById('state').textContent.startsWith('Edited')", "typing after the reload to count as an edit");
+await slate.press("ctrl+s");
+await slate.until("document.getElementById('state').textContent.startsWith('Saved')");
+check("and after it was rewritten and queued", readFileSync(at("one.md"), "utf8").includes("AGAIN"));
 
 // Look at a rewritten file and leave in the same breath, before its new text has been read.
 await slate.evaluate(click("two.ts"));
