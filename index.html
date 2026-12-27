@@ -62,7 +62,7 @@
               <div class="row">
                 <span id="theme-label">Theme</span>
                 <div class="segmented" role="radiogroup" aria-labelledby="theme-label">
-                  <label><input type="radio" name="theme" value="system" /><span>Match Windows</span></label>
+                  <label><input type="radio" name="theme" value="system" /><span>Match system</span></label>
                   <label><input type="radio" name="theme" value="light" /><span>Paper</span></label>
                   <label><input type="radio" name="theme" value="dark" /><span>Ink</span></label>
                 </div>
@@ -117,12 +117,13 @@
             <div><dt>Ctrl O</dt><dd>Open a file</dd></div>
             <div><dt>Ctrl S</dt><dd>Save to a file</dd></div>
             <div><dt>Ctrl W</dt><dd>Close this tab</dd></div>
+            <div><dt>Ctrl Shift T</dt><dd>Bring back the tab closed last</dd></div>
             <div><dt>Ctrl Tab</dt><dd>Next tab</dd></div>
             <div><dt>Ctrl 1 … 9</dt><dd>Go to that tab; 9 is the last one</dd></div>
             <div><dt>Ctrl + &nbsp;Ctrl −</dt><dd>Bigger or smaller text; Ctrl 0 puts it back</dd></div>
             <div><dt>Ctrl click</dt><dd>Another cursor. Alt drag selects a column.</dd></div>
             <div><dt>Ctrl E</dt><dd>Flip between Write and Read</dd></div>
-            <div><dt>Ctrl Shift C &nbsp;V</dt><dd>Copy and paste with the Windows clipboard, Vim keys or not</dd></div>
+            <div><dt>Ctrl Shift C &nbsp;V</dt><dd>Copy and paste with the system clipboard, Vim keys or not</dd></div>
             <div><dt>Ctrl F</dt><dd>Find, in Write or Read</dd></div>
             <div><dt>Ctrl Shift O</dt><dd>Headings of the page you are reading</dd></div>
             <div><dt>Ctrl ,</dt><dd>Settings</dd></div>
@@ -149,6 +150,8 @@
         <span id="where"></span>
       </footer>
       <div id="actions" class="island">
+        <button id="open" class="quiet" title="Open a file (Ctrl+O)">Open</button>
+        <button id="save" class="quiet" title="Save to a file (Ctrl+S)">Save</button>
         <div class="segmented" role="radiogroup" aria-label="Write or read">
           <label><input type="radio" name="face" value="write" /><span>Write</span></label>
           <label><input type="radio" name="face" value="read" /><span>Read</span></label>

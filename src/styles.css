@@ -36,7 +36,7 @@
   --shadow: 0 0 0 1px light-dark(rgb(0 0 0 / 0.04), rgb(255 255 255 / 0.06)), 0 1px 5px rgb(0 0 0 / 0.15);
   --ui: "Assistant", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --hand: "Excalifont", "Segoe Print", cursive;
-  --mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, monospace;
   --size: 14px;
 }
 
@@ -164,6 +164,8 @@ button, input, select { font: inherit; color: inherit; }
 
 /* The buttons fill the bar to the window corner, so a maximized window closes from the very
    top-right pixel. */
+[data-os="mac"] #window { display: none; } /* macOS draws its own, over the start of the bar */
+[data-os="mac"] #bar { padding-left: 84px; }
 #window { display: flex; align-self: stretch; margin-left: auto; }
 #window button { display: grid; place-items: center; width: 44px; padding: 0; border: 0; background: none; color: var(--muted); }
 #window button:hover { background: var(--surface-low); color: var(--ink); }
@@ -223,6 +225,7 @@ button, input, select { font: inherit; color: inherit; }
 .segmented input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 1px; }
 
 #open-settings, .quiet { height: 28px; padding: 0 12px; border: 0; border-radius: 7px; background: none; color: var(--muted); }
+.quiet:disabled { opacity: 0.4; pointer-events: none; }
 #open-settings:hover, .quiet:hover { background: var(--surface-low); color: var(--ink); }
 #open-settings[aria-pressed="true"] { background: var(--primary-light); color: var(--primary-ink); font-weight: 600; }
 
@@ -238,8 +241,10 @@ button, input, select { font: inherit; color: inherit; }
 #reader:focus-visible { outline: none; }
 /* Reading text follows the text size setting, two pixels above the writing size as at the default. */
 #reader { font-size: calc(var(--size) + 2px); }
-#reader > :first-child { margin-top: 0; }
-#reader > :not(pre, table) { max-width: 600px; }
+.page > :first-child { margin-top: 0; }
+.page > :not(pre, table) { max-width: 600px; }
+/* Blocks off screen in a long page keep a guessed height until they are scrolled near. */
+.page.long > * { content-visibility: auto; contain-intrinsic-size: auto 60px; }
 
 #reader :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: 24px; }
 #reader :is(h1, h2, h3), #settings :is(h1, h2) {

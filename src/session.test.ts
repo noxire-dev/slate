@@ -3,19 +3,20 @@ import { Session, title } from "./session";
 import type { Store } from "./store";
 
 function fakeStore(files: Record<string, string> = {}) {
-  const state = { saved: {} as Record<string, string>, files, confirmAnswer: true, confirms: 0 };
+  const state = { saved: {} as Record<string, string>, files, confirmAnswer: true, confirms: 0, reads: 0, writes: 0 };
   const store: Store = {
     load: async (name) => state.saved[name] ?? null,
-    save: async (name, json) => void (state.saved[name] = json),
+    save: async (name, json) => void (state.writes++, (state.saved[name] = json)),
     openState: async () => {},
     takeSetAside: async () => [],
     readClipboard: async () => "",
     writeClipboard: async () => {},
     readFile: async (path) => {
+      state.reads++;
       if (!(path in files)) throw new Error("not found");
       return { text: files[path], encoding: "utf-8" };
     },
-    stamp: async () => null,
+    stamp: async (path) => (path in files ? files[path] : null),
     writeFile: async (path, text) => void (files[path] = text),
     pickOpen: async () => [],
     pickSave: async () => "C:\\picked.txt",
@@ -65,6 +66,7 @@ test("clean file tabs are re-read from disk, and dropped if the file is gone", a
   delete state.files["C:\\b.txt"];
   const second = new Session(store);
   await second.restore();
+  await second.wake(second.tabs[0].id);
   expect(second.tabs.map((t) => t.text)).toEqual(["v2"]);
   expect(second.activeId).toBe(second.tabs[0].id);
 });
@@ -226,4 +228,114 @@ test("with two saves in flight, the first finishing doesn't let a close skip the
   expect(await session.close(tab.id)).toBe(false);
   writes[1].fail();
   await second;
+});
+
+/** A session of three clean files, as the next launch finds it: only the active one is read. */
+async function relaunched(files: Record<string, string>) {
+  const { store, state } = fakeStore(files);
+  const before = new Session(store);
+  await before.restore();
+  for (const path of Object.keys(files)) await before.open(path);
+  await before.persist();
+  state.reads = 0;
+  const session = new Session(store);
+  await session.restore();
+  return { store, state, session };
+}
+
+test("a launch reads only the tab on screen; the others wake with what is on disk by then", async () => {
+  const { state, session } = await relaunched({ "/a.md": "a", "/b.md": "b", "/c.md": "c" });
+  expect(state.reads).toBe(1);
+  expect(session.active.text).toBe("c");
+  const [a] = session.tabs;
+  expect(a.asleep).toBe(true);
+  state.files["/a.md"] = "a, rewritten";
+  await session.wake(a.id);
+  expect([a.text, a.asleep, a.dirty]).toEqual(["a, rewritten", undefined, false]);
+});
+
+test("a sleeping tab never passes its empty text off as the file's", async () => {
+  const { store, state, session } = await relaunched({ "/a.md": "a", "/b.md": "b", "/c.md": "c" });
+  const [a, b] = session.tabs;
+
+  expect(await session.save(a.id)).toBe(true); // :w on it reads first, so it writes what was there
+  expect(state.files["/a.md"]).toBe("a");
+
+  delete state.files["/b.md"]; // gone while asleep: the tab holds no copy, so it must not claim to be one
+  expect(await session.refresh(b.id)).toBe("same");
+  expect(b.dirty).toBe(false);
+  await expect(session.save(b.id, false, "/elsewhere.md")).rejects.toThrow();
+  expect("/elsewhere.md" in state.files).toBe(false);
+
+  await session.persist();
+  const next = new Session(store);
+  await next.restore();
+  expect(next.tabs.map((t) => t.path)).toEqual(["/a.md", "/c.md"]);
+});
+
+test("looking at a tab again reads its file only if the stamp moved, but saving always checks", async () => {
+  const { store, state } = fakeStore({ "/a.md": "v1" });
+  const session = new Session(store);
+  await session.restore();
+  const tab = await session.open("/a.md");
+  let stamp = "1";
+  store.stamp = async () => stamp;
+  await session.refresh(tab.id, true);
+  state.reads = 0;
+  expect(await session.refresh(tab.id, true)).toBe("same");
+  expect(state.reads).toBe(0);
+
+  state.files["/a.md"] = "v2"; // rewritten within the clock's resolution: the stamp can't tell
+  Object.assign(tab, { text: "mine", dirty: true });
+  state.confirmAnswer = false;
+  expect(await session.save(tab.id)).toBe(false);
+  expect(state.files["/a.md"]).toBe("v2");
+
+  Object.assign(tab, { text: "v1", dirty: false, conflict: false });
+  stamp = "2";
+  expect(await session.refresh(tab.id, true)).toBe("reloaded");
+});
+
+test("nothing changed writes nothing, and a failed write is tried again", async () => {
+  const { store, state } = fakeStore();
+  const session = new Session(store);
+  await session.restore();
+  session.active.text = 'a "note"\nwith lines';
+  await session.persist();
+  await session.persist();
+  expect(state.writes).toBe(1);
+  expect(JSON.parse(state.saved.session).tabs[0].text).toBe('a "note"\nwith lines');
+
+  const save = store.save;
+  store.save = async () => Promise.reject(new Error("disk full"));
+  session.active.text = "newer";
+  await expect(session.persist()).rejects.toThrow("disk full");
+  store.save = save;
+  await session.persist(); // same text as the failed one, and it still has to reach the disk
+  expect(JSON.parse(state.saved.session).tabs[0].text).toBe("newer");
+});
+
+test("the last closed tab comes back, discarded edits included", async () => {
+  const { store, state } = fakeStore({ "/a.md": "v1" });
+  const session = new Session(store);
+  await session.restore();
+  session.active.text = "keep this tab";
+  const tab = await session.open("/a.md");
+  Object.assign(tab, { text: "v1 and my edit", dirty: true });
+  await session.close(tab.id, true);
+  expect(session.tabs.length).toBe(1);
+
+  state.files["/a.md"] = "v2";
+  const back = session.reopen()!;
+  expect([back.text, back.dirty, session.activeId]).toEqual(["v1 and my edit", true, back.id]);
+  expect(await session.refresh(back.id)).toBe("conflict"); // the file moved on meanwhile
+  expect(session.reopen()).toBe(null);
+});
+
+test("file names that differ only in case are two files, except on Windows", async () => {
+  const { store } = fakeStore({ "/n/README.md": "A", "/n/readme.md": "b", "C:\\N\\A.md": "w" });
+  const session = new Session(store);
+  await session.restore();
+  expect((await session.open("/n/README.md")).id).not.toBe((await session.open("/n/readme.md")).id);
+  expect((await session.open("C:\\N\\A.md")).id).toBe((await session.open("c:\\n\\a.md")).id);
 });

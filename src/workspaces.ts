@@ -21,7 +21,8 @@ export const HOME = "session";
 export function workspaceId(path: string): string {
   const folder = path.replace(/[\\/]+$/, "");
   let hash = 0x811c9dc5;
-  for (const char of folder.toLowerCase()) hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193);
+  // Windows ignores case in folder names; elsewhere ~/App and ~/app are two projects.
+  for (const char of folder.startsWith("/") ? folder : folder.toLowerCase()) hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193);
   const slug = (folder.split(/[\\/]/).pop() ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
   return `ws-${slug || "folder"}-${(hash >>> 0).toString(36)}`;
 }

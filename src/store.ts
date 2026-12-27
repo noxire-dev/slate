@@ -42,11 +42,11 @@ export interface Store {
   /** slate's own files: "settings", "workspaces", "vimrc", "keys", and one tab set per workspace ("session" is home). */
   load(name: string): Promise<string | null>;
   save(name: string, json: string): Promise<void>;
-  /** Opens one of slate's own files in the app Windows opens it with. */
+  /** Opens one of slate's own files in the app the system opens it with. */
   openState(name: string): Promise<void>;
   /** State files found unreadable and moved aside since the last call, as sentences to show. */
   takeSetAside(): Promise<string[]>;
-  /** The Windows clipboard, as text. */
+  /** The system clipboard, as text. */
   readClipboard(): Promise<string>;
   writeClipboard(text: string): Promise<void>;
   readFile(path: string): Promise<TextFile>;
@@ -126,7 +126,7 @@ export class BrowserStore implements Store {
   readClipboard = () => navigator.clipboard.readText();
   writeClipboard = (text: string) => navigator.clipboard.writeText(text);
   readFile = async (path: string) => ({ text: localStorage.getItem(`file:${path}`) ?? "", encoding: "utf-8" });
-  stamp = async () => null;
+  stamp = async (path: string) => localStorage.getItem(`file:${path}`);
   writeFile = async (path: string, text: string) => localStorage.setItem(`file:${path}`, text);
   pickOpen = async () => [];
   pickSave = async (suggested: string) => prompt("Save as", suggested);

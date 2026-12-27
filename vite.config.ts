@@ -10,9 +10,9 @@ export default defineConfig(() => ({
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
-  // The only browser is WebView2, which is evergreen. Left at the default target, the CSS
-  // minifier rewrites light-dark() into a media-query polyfill and the theme setting stops working.
-  build: { target: "esnext", cssTarget: "chrome130" },
+  // WebView2 on Windows, WebKit on macOS and Linux. Left at the default target, the CSS minifier
+  // rewrites light-dark() into a media-query polyfill and the theme setting stops working.
+  build: { target: "esnext", cssTarget: ["chrome130", "safari17.5"] },
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
     port: 1420,

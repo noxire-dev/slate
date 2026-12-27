@@ -1,3 +1,5 @@
+import { keyLabel } from "./platform";
+
 export interface Command {
   name: string;
   aliases?: string[];
@@ -10,10 +12,15 @@ export interface Command {
 
 const names = (command: Command) => [command.name, ...(command.aliases ?? [])];
 
-/** Commands whose name or alias starts with the first word typed. Nothing typed lists them all. */
+/**
+ * Commands whose name or alias starts with the first word typed, then those whose description has
+ * a word starting with it, for people who don't know the name. Nothing typed lists them all.
+ */
 export function matching(commands: Command[], input: string): Command[] {
   const word = input.trimStart().split(/\s/, 1)[0].toLowerCase();
-  return commands.filter((c) => names(c).some((n) => n.startsWith(word)));
+  const named = commands.filter((c) => names(c).some((n) => n.startsWith(word)));
+  const described = commands.filter((c) => !named.includes(c) && c.hint.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(word)));
+  return [...named, ...described];
 }
 
 /** The command the input names exactly, and the rest of the line as its argument. */
@@ -84,8 +91,8 @@ export class Palette {
         item.dataset.index = String(index);
         item.ariaSelected = String(index === this.picked);
         const name = Object.assign(document.createElement("b"), { textContent: command.name });
-        const hint = Object.assign(document.createElement("span"), { textContent: command.hint });
-        const keys = Object.assign(document.createElement("kbd"), { textContent: command.keys ?? "" });
+        const hint = Object.assign(document.createElement("span"), { textContent: keyLabel(command.hint) });
+        const keys = Object.assign(document.createElement("kbd"), { textContent: keyLabel(command.keys ?? "") });
         item.append(name, hint, keys);
         return item;
       }),

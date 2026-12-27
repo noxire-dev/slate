@@ -9,7 +9,7 @@ import {
 } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState, type StateEffect } from "@codemirror/state";
+import { Compartment, EditorState, type StateEffect, type Text } from "@codemirror/state";
 import {
   crosshairCursor,
   drawSelection,
@@ -22,6 +22,7 @@ import {
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { getCM, vim } from "@replit/codemirror-vim";
+import { keyLabel } from "./platform";
 import { title, type Tab } from "./session";
 import type { Settings } from "./settings";
 
@@ -78,15 +79,24 @@ function relative(lineNo: number, state: EditorState): string {
   return lineNo === cursorLine ? String(lineNo) : String(Math.abs(lineNo - cursorLine));
 }
 
-export function languageName(tab: Tab): string {
-  return ((tab.path || tab.state) && LanguageDescription.matchFilename(languages, title(tab))?.name) || "Plain text";
+const byFileName = new Map<string, LanguageDescription | null>();
+/** The status line asks on every cursor move, and matching means trying some 150 patterns. */
+function languageOf(tab: Tab): LanguageDescription | null {
+  if (!tab.path && !tab.state) return null;
+  const name = title(tab);
+  if (!byFileName.has(name)) byFileName.set(name, LanguageDescription.matchFilename(languages, name));
+  return byFileName.get(name)!;
 }
+
+export const languageName = (tab: Tab): string => languageOf(tab)?.name ?? "Plain text";
 
 /** One CodeMirror view. Each tab keeps its own EditorState, so undo history stays per tab. */
 export class Editor {
   readonly view: EditorView;
   private states = new Map<string, EditorState>();
-  private shown = "";
+  /** The tab whose text is in the view. Not always the active one: that may still be on its way from disk. */
+  shown = "";
+  private read: { doc: Text; text: string } | null = null;
   private language = new Compartment();
   private options = new Compartment();
   /** Spelling is per tab: on for notes and markdown, off for code, where every identifier would be underlined. */
@@ -108,7 +118,9 @@ export class Editor {
     if (!known) void this.setLanguage(tab);
   }
 
+  /** Forgets a tab whose text was replaced or closed. What the view still holds is no longer that tab's. */
   drop(id: string) {
+    if (id === this.shown) this.shown = "";
     this.states.delete(id);
     this.prose.delete(id);
   }
@@ -119,8 +131,18 @@ export class Editor {
     this.shown = "";
   }
 
+  /** Joining a long document's lines isn't free, and most callers ask about one that hasn't changed. */
   text(): string {
-    return this.view.state.doc.toString();
+    const { doc } = this.view.state;
+    if (this.read?.doc !== doc) this.read = { doc, text: doc.toString() };
+    return this.read.text;
+  }
+
+  /** Puts the cursor on a line, counted from 1, with the line in the middle of the view. */
+  goToLine(number: number) {
+    const { doc } = this.view.state;
+    const { from } = doc.line(Math.min(Math.max(number, 1), doc.lines));
+    this.view.dispatch({ selection: { anchor: from }, effects: EditorView.scrollIntoView(from, { y: "center" }) });
   }
 
   cursor() {
@@ -131,7 +153,7 @@ export class Editor {
 
   /** Languages load on demand. The tab may no longer be on screen by the time one arrives. */
   async setLanguage(tab: Tab) {
-    const found = (tab.path || tab.state) && LanguageDescription.matchFilename(languages, title(tab));
+    const found = languageOf(tab);
     this.prose.set(tab.id, !found || found.name === "Markdown");
     this.apply(this.language.reconfigure(found ? await found.load() : []), tab.id);
     this.apply(this.spelling.reconfigure(this.spellAttr(tab.id)), tab.id);
@@ -198,7 +220,7 @@ export class Editor {
         crosshairCursor(),
         this.spelling.of([]),
         EditorView.scrollMargins.of(() => ({ bottom: 64 })),
-        placeholder("Type. slate keeps it, saved or not.   Ctrl+Shift+P lists everything it can do."),
+        placeholder(keyLabel("Type. slate keeps it, saved or not.   Ctrl+Shift+P lists everything it can do.")),
         highlightSelectionMatches(),
         bracketMatching(),
         indentOnInput(),

@@ -2,11 +2,12 @@ import "@fontsource/assistant/400.css";
 import "@fontsource/assistant/600.css";
 import { getCM, Vim } from "@replit/codemirror-vim";
 import { Editor, ink, languageName } from "./editor";
-import { renderMarkdown, resolveLink } from "./markdown";
+import { lineReference, renderPage, resolveLink, type Page } from "./markdown";
 import { Palette, resolve, type Command } from "./palette";
+import { defaultMono, keyLabel, mod, OS } from "./platform";
 import { Session, title, type Tab } from "./session";
 import { parseSettings, type Settings } from "./settings";
-import { BrowserStore, TauriStore, type Launch, type Store } from "./store";
+import { BrowserStore, TauriStore, type FontFamily, type Launch, type Store } from "./store";
 import { HOME, parseIndex, workspaceFor } from "./workspaces";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -15,20 +16,26 @@ const CROSS = icon("M1.5 1.5l7 7m0-7l-7 7");
 const PLUS = icon("M5 1v8M1 5h8");
 
 const store: Store = "__TAURI_INTERNALS__" in window ? new TauriStore() : new BrowserStore();
-let settings = parseSettings(await store.load("settings"));
+document.documentElement.dataset.os = OS;
+const nothing: Launch = { files: [], read: false, scratch: false, background: false };
+const [savedSettings, savedIndex, launch] = await Promise.all([
+  store.load("settings"),
+  store.load("workspaces").catch(() => null),
+  store.launch().catch(() => nothing),
+]);
+let settings = parseSettings(savedSettings);
 let settingsOpen = false;
 
 // Which tab set comes up: the project named with `slate -w`, else wherever the user last was.
-const index = parseIndex(await store.load("workspaces").catch(() => null));
-const launch: Launch = await store.launch().catch(() => ({ files: [], read: false, scratch: false, background: false }));
+const index = parseIndex(savedIndex);
 let session = new Session(store, launch.workspace ? workspaceFor(index, launch.workspace).id : index.current);
 const editor = new Editor($("editor"), settings, {
   edited() {
-    session.active.dirty = true;
-    render();
+    const tab = shownTab();
+    if (tab && !tab.dirty) ((tab.dirty = true), render());
     scheduleFlush();
   },
-  moved: renderRule,
+  moved: renderRuleSoon,
   mode(mode) {
     $("mode").dataset.vim = mode;
     renderRule();
@@ -37,8 +44,14 @@ const editor = new Editor($("editor"), settings, {
 
 /** Pulls the editor's text into the active tab. Cheap to skip per keystroke, so it runs on flush. */
 function sync() {
-  session.active.text = editor.text();
-  session.active.cursor = editor.cursor().pos;
+  const tab = shownTab();
+  if (!tab) return;
+  tab.text = editor.text();
+  tab.cursor = editor.cursor().pos;
+}
+/** The tab the editor holds. While another one is being read from disk, that is not the active tab. */
+function shownTab() {
+  return session.tabs.find((tab) => tab.id === editor.shown);
 }
 
 // The whole point of slate: everything typed reaches disk on its own, shortly after it's typed.
@@ -68,14 +81,30 @@ for (const type of ["keydown", "mousedown"]) {
 const isMarkdown = (tab: Tab) => !tab.path || /\.(md|markdown|mdx|txt)$/i.test(tab.path);
 
 function show(id: string) {
+  sync(); // what was typed while this tab was on its way belongs to the one still in the editor
   session.activeId = id;
   session.active.unread = false;
   settingsOpen = false;
+  if (session.active.asleep) return void wake(id);
   editor.show(session.active);
   render();
   flip();
   scheduleFlush();
   void checkDisk();
+}
+
+/** Reads a restored tab's file the first time it is looked at. If it can't be read, the user stays where they were. */
+async function wake(id: string) {
+  const here = session;
+  const from = shownTab();
+  render();
+  let problem: unknown;
+  await here.wake(id).catch((error) => (problem = error));
+  if (session !== here || session.activeId !== id) return; // they moved on
+  if (!problem) return show(id);
+  const back = from && here.tabs.includes(from) ? from : (here.tabs.find((tab) => !tab.asleep) ?? here.newTab());
+  show(back.id);
+  report(problem);
 }
 
 const faces = [$("editor"), $("reader"), $("settings")];
@@ -89,16 +118,43 @@ function flip() {
   for (const each of faces) each.hidden = each !== face;
   if (face.id !== "reader") ((outline.hidden = true), (find.hidden = true));
   if (face.id === "reader") {
-    face.replaceChildren(renderMarkdown(tab.text, ink));
-    // The old marks went with the old page. An open find box searches the new one.
-    if (find.hidden) clearMatches();
-    else runFind();
-    face.scrollTop = readingAt.get(tab.id) ?? 0;
+    clearMatches();
+    const top = readingAt.get(tab.id) ?? 0;
+    turnTo(tab, top > 0);
+    if (!find.hidden) runFind();
+    face.scrollTop = top;
   }
   if (face.id === "editor") editor.view.focus();
   else if (face.id === "reader") face.focus();
   else face.querySelector<HTMLElement>("input:checked")?.focus();
   renderRule();
+}
+
+/** Pages already rendered, oldest first, so going back to one costs nothing. They stay in the reader, hidden. */
+const pages = new Map<string, Page & { text: string }>();
+let page: Page = { el: $("reader"), finish() {} };
+function turnTo(tab: Tab, whole: boolean) {
+  let next = pages.get(tab.id);
+  if (next?.text !== tab.text) {
+    next?.el.remove();
+    next = { ...renderPage(tab.text, ink), text: tab.text };
+    $("reader").append(next.el);
+  }
+  pages.delete(tab.id);
+  pages.set(tab.id, next!);
+  if (pages.size > 6) dropPage(pages.keys().next().value!);
+  if (whole) next!.finish();
+  page = next!;
+  for (const each of pages.values()) each.el.hidden = each !== page;
+}
+function dropPage(id: string) {
+  pages.get(id)?.el.remove();
+  pages.delete(id);
+}
+/** An element of the page on screen by its id. Another page may use the same heading. */
+function inPage(id: string) {
+  page.finish();
+  return page.el.querySelector(`#${CSS.escape(id)}`);
 }
 
 function setReading(reading: boolean) {
@@ -114,10 +170,16 @@ function setReading(reading: boolean) {
 
 function toggleSettings(open = !settingsOpen) {
   settingsOpen = open;
+  if (open) (fillForm(), void loadFonts());
   flip();
 }
 
+let drawn = "";
 function render() {
+  // Rebuilding the strip under the mouse makes hover flicker, and most calls change nothing in it.
+  const now = JSON.stringify([session.activeId, session.tabs.map((t) => [t.id, t.path, title(t), t.dirty, t.unread])]);
+  if (now === drawn) return renderRule();
+  drawn = now;
   const tabs = session.tabs.map((tab) => {
     const el = document.createElement("div");
     el.className = `tab${tab.path ? "" : " scratch"}${tab.path && tab.dirty ? " dirty" : ""}${tab.unread ? " unread" : ""}`;
@@ -154,7 +216,7 @@ function render() {
   add.className = "icon";
   add.innerHTML = PLUS;
   add.ariaLabel = "New tab";
-  add.title = "New tab (Ctrl+N)";
+  add.title = keyLabel("New tab (Ctrl+N)");
   add.onclick = newTab;
 
   $("tabs").replaceChildren(...tabs, add);
@@ -162,6 +224,12 @@ function render() {
   renderRule();
 }
 
+let ruleFrame = 0;
+/** Holding a key down moves the cursor faster than the screen draws. */
+function renderRuleSoon() {
+  ruleFrame ||= requestAnimationFrame(() => ((ruleFrame = 0), renderRule()));
+}
+const faceSwitch = [...document.querySelectorAll<HTMLInputElement>("[name=face]")];
 function renderRule() {
   const tab = session.active;
   if (!tab) return;
@@ -175,11 +243,12 @@ function renderRule() {
   const saved = tab.conflict ? "Changed on disk" : tab.dirty ? "Edited" : "Saved";
   $("state").textContent = settingsOpen ? "" : tab.path ? `${saved}, ${languageName(tab)}` : "Kept";
   $("state").title = tab.path ?? "Not a file yet. slate keeps it until you close the tab.";
-  for (const radio of document.querySelectorAll<HTMLInputElement>("[name=face]")) {
+  for (const radio of faceSwitch) {
     radio.checked = !settingsOpen && radio.value === (tab.reading ? "read" : "write");
     radio.disabled = radio.value === "read" && !isMarkdown(tab);
   }
   $("open-settings").ariaPressed = String(settingsOpen);
+  $<HTMLButtonElement>("save").disabled = settingsOpen || Boolean(tab.path && !tab.dirty && !tab.conflict);
 }
 
 // ---- Files that change underneath us: an agent rewriting the plan you have open ----
@@ -190,7 +259,7 @@ async function checkDisk() {
   if (!tab.path) return;
   sync();
   const before = readingAt.get(tab.id);
-  if ((await session.refresh(tab.id)) === "same" || tab !== session.active) return renderRule();
+  if ((await session.refresh(tab.id, true)) === "same" || tab !== session.active) return renderRule();
   // Reloaded or conflicting. A reload replaces the text, so the editor's copy of this tab is stale.
   if (!tab.conflict) {
     editor.drop(tab.id);
@@ -208,7 +277,8 @@ setInterval(async () => {
   const tab = session.active;
   if (!tab?.path || document.hidden) return;
   const stamp = await store.stamp(tab.path).catch(() => null);
-  if (stamps.has(tab.id) && stamps.get(tab.id) !== stamp) void checkDisk();
+  // The first look counts too: the file may have been rewritten between reading it and now.
+  if (stamps.has(tab.id) ? stamps.get(tab.id) !== stamp : stamp !== "not granted") void checkDisk();
   stamps.set(tab.id, stamp);
 }, 1000);
 addEventListener("focus", () => (void checkDisk(), void loadKeys())); // keys.json may have been edited elsewhere
@@ -278,11 +348,13 @@ async function switchTo(id: string): Promise<boolean> {
     $<HTMLSelectElement>("workspace").value = session.name;
     return false;
   }
+  const next = new Session(store, id);
+  await next.restore();
   editor.clear();
   readingAt.clear();
   stamps.clear();
-  session = new Session(store, id);
-  await session.restore();
+  for (const each of [...pages.keys()]) dropPage(each);
+  session = next;
   void showSetAside();
   arrive();
   show(session.activeId);
@@ -326,7 +398,10 @@ async function save(saveAs = false, to?: string): Promise<boolean> {
     await flush();
     return true;
   }
+  const before = tab.text;
   if (!(await session.save(tab.id, saveAs, to))) return false;
+  // Saving an unedited tab whose file had just been rewritten takes the new text instead.
+  if (tab.text !== before && !tab.dirty && editor.shown === tab.id) (editor.drop(tab.id), show(tab.id));
   void editor.setLanguage(tab);
   await flush();
   return true;
@@ -338,6 +413,7 @@ async function closeTab(id: string, force = false) {
   if (!(await session.close(id, force))) return flip();
   editor.drop(id);
   readingAt.delete(id);
+  dropPage(id);
   show(session.activeId);
   // Closing the last card closes the window, as it does in Notepad and every browser.
   if (last) store.quit();
@@ -352,6 +428,13 @@ function quitCard(force = false) {
   else void closeTab(session.activeId, force || settings.quitWithoutAsking);
 }
 
+function reopenTab() {
+  sync();
+  const tab = session.reopen();
+  if (tab) show(tab.id);
+  else report("No tab was closed since slate started.");
+}
+
 /** Ctrl+1 to Ctrl+8 pick a tab by position; Ctrl+9 is always the last one, as in browsers. */
 function goToTab(n: number) {
   const target = n === 9 ? session.tabs.at(-1) : session.tabs[n - 1];
@@ -363,7 +446,7 @@ function zoom(step: number) {
   change({ fontSize: step ? settings.fontSize + step : 14 });
 }
 // The webview would zoom the whole window, chrome included. Only the text should grow.
-addEventListener("wheel", (e) => e.ctrlKey && (e.preventDefault(), zoom(e.deltaY < 0 ? 1 : -1)), { passive: false });
+addEventListener("wheel", (e) => (e.ctrlKey || mod(e)) && (e.preventDefault(), zoom(e.deltaY < 0 ? 1 : -1)), { passive: false });
 
 function cycle(step: number) {
   const { tabs } = session;
@@ -378,7 +461,7 @@ function applySettings() {
   root.colorScheme = settings.theme === "system" ? "light dark" : settings.theme;
   // Each chosen font goes in front of the stylesheet's own stack, which stays as the fallback.
   const stacks = {
-    "--mono": [settings.fontFamily, '"Cascadia Mono", Consolas, monospace'],
+    "--mono": [settings.fontFamily, '"Cascadia Mono", Consolas, "SF Mono", Menlo, monospace'],
     "--hand": [settings.headingFont, '"Excalifont", "Segoe Print", cursive'],
     "--ui": [settings.uiFont, '"Assistant", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif'],
   };
@@ -392,8 +475,14 @@ function applySettings() {
 }
 
 const form = $<HTMLFormElement>("settings-form");
-async function fillForm() {
-  const fonts = await store.listFonts().catch(() => []);
+let fonts: FontFamily[] = [];
+/** Asking for every installed font takes the system up to a third of a second, so only Settings asks, once. */
+async function loadFonts() {
+  if (fonts.length) return;
+  fonts = await store.listFonts().catch(() => []);
+  fillForm();
+}
+function fillForm() {
   for (const picker of form.querySelectorAll<HTMLSelectElement>("select")) {
     const group = (label: string, names: string[]) => {
       const el = Object.assign(document.createElement("optgroup"), { label });
@@ -408,7 +497,7 @@ async function fillForm() {
     const chosen = settings[picker.name as "fontFamily" | "headingFont" | "uiFont"];
     const missing = chosen && !fonts.some((f) => f.name === chosen) ? [new Option(chosen, chosen)] : [];
     picker.replaceChildren(
-      new Option(`Default (${picker.dataset.default})`, ""),
+      new Option(`Default (${picker.name === "fontFamily" ? defaultMono : picker.dataset.default})`, ""),
       ...missing,
       // The writing font leads with monospace; the other two are usually proportional.
       ...(picker.name === "fontFamily" ? [group("Monospace", mono), group("Everything else", rest)] : [group("Proportional", rest), group("Monospace", mono)]),
@@ -441,7 +530,7 @@ function change(patch: Partial<Settings> | Record<string, unknown>, refill = tru
   editor.configure(settings);
   if (settings.vim && !vimWasOn) void applyVimrc();
   editor.view.requestMeasure();
-  if (refill) void fillForm(); // not while the form itself is the source: it would pull the control out from under the user
+  if (refill && settingsOpen) fillForm(); // not while the form itself is the source: it would pull the control out from under the user
   void store.save("settings", JSON.stringify(settings, null, 2)).catch(report);
 }
 form.addEventListener("submit", (e) => e.preventDefault());
@@ -449,17 +538,48 @@ form.addEventListener("submit", (e) => e.preventDefault());
 // ---- The reading face ----
 
 const reader = $("reader");
+/** Documents are full of stray % signs, and decodeURIComponent throws on them. */
+function unescaped(text: string) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
 function follow(e: MouseEvent) {
   const link = (e.target as Element).closest("a");
   if (!link) return;
   e.preventDefault(); // a link must never navigate the app itself away
   const href = link.getAttribute("href") ?? "";
-  if (href.startsWith("#")) document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView();
+  const cited = lineReference(unescaped(href));
+  if (href.startsWith("#")) inPage(unescaped(href.slice(1)))?.scrollIntoView();
+  else if (cited) void openAtLine(cited.path, cited.line).catch(report);
   else if (/^(https?|mailto):/i.test(href)) store.openExternal(href);
   else {
     const path = resolveLink(session.active.path, href);
     if (path) void openFiles([path]);
   }
+}
+/**
+ * Opens a file an agent cited, at the line. Agents write paths from the project's root as often as
+ * from the file they are writing in, so every folder above the document is tried, nearest first.
+ */
+async function openAtLine(cited: string, line: number) {
+  let found = /^([a-z]:[\\/]|\/)/i.test(cited) ? cited : null;
+  let from = session.active.path;
+  while (!found && from) {
+    const path = resolveLink(from, encodeURI(cited.replace(/\\/g, "/")));
+    const stamp = path && (await store.stamp(path).catch(() => null));
+    if (stamp && stamp !== "not granted") found = path;
+    const up = from.replace(/[\\/][^\\/]*$/, "");
+    from = up !== from && /[\\/]/.test(up) ? up : null;
+  }
+  if (!found) return report(`Couldn't find ${cited} beside this document or in a folder above it.`);
+  await openFiles([found]);
+  const tab = session.active;
+  if (tab.path?.toLowerCase() !== found.toLowerCase()) return; // it didn't open, and that was reported
+  setReading(false);
+  editor.goToLine(line);
 }
 reader.addEventListener("click", (e) => {
   const copy = (e.target as Element).closest?.("button.copy");
@@ -488,7 +608,8 @@ const outline = $("outline");
 function toggleOutline(open = outline.hidden) {
   const tab = session.active;
   if (!open || settingsOpen || !tab.reading) return void (outline.hidden = true);
-  const headings = [...reader.querySelectorAll<HTMLHeadingElement>("h1, h2, h3, h4, h5, h6")];
+  page.finish();
+  const headings = [...page.el.querySelectorAll<HTMLHeadingElement>("h1, h2, h3, h4, h5, h6")];
   outline.replaceChildren(
     ...(headings.length
       ? headings.map((h) => {
@@ -508,7 +629,7 @@ outline.addEventListener("click", (e) => {
   const a = (e.target as Element).closest("a");
   if (!a) return;
   e.preventDefault();
-  document.getElementById(decodeURIComponent(a.getAttribute("href")!.slice(1)))?.scrollIntoView({ block: "start" });
+  inPage(unescaped(a.getAttribute("href")!.slice(1)))?.scrollIntoView({ block: "start" });
   reader.focus();
   markCurrentHeading();
 });
@@ -524,7 +645,7 @@ function markCurrentHeading() {
   if (outline.hidden) return;
   // The last heading that has reached the top of the view. Before any has, the first one; at
   // the very bottom, the last one, since a short final section can never scroll to the top.
-  const headings = [...reader.querySelectorAll("h1, h2, h3, h4, h5, h6")];
+  const headings = [...page.el.querySelectorAll("h1, h2, h3, h4, h5, h6")];
   const top = reader.getBoundingClientRect().top + 80;
   const atBottom = reader.scrollTop + reader.clientHeight >= reader.scrollHeight - 2;
   let current: Element | null = atBottom ? headings.at(-1) ?? null : headings[0] ?? null;
@@ -550,8 +671,9 @@ function closeFind() {
   reader.focus();
 }
 function clearMatches() {
+  const touched = new Set(matches.map((m) => m.parentNode!));
   for (const m of matches) m.replaceWith(...m.childNodes);
-  reader.normalize();
+  for (const parent of touched) parent.normalize();
   matches = [];
   matchAt = -1;
   find.querySelector(".count")!.textContent = "";
@@ -561,7 +683,8 @@ function runFind() {
   clearMatches();
   const needle = findInput.value.trim().toLowerCase();
   if (!needle) return;
-  const walker = document.createTreeWalker(reader, NodeFilter.SHOW_TEXT, {
+  page.finish();
+  const walker = document.createTreeWalker(page.el, NodeFilter.SHOW_TEXT, {
     acceptNode: (n) => (n.parentElement?.closest("button") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
   });
   const texts: Text[] = [];
@@ -603,11 +726,17 @@ for (const b of find.querySelectorAll<HTMLButtonElement>("button")) b.onclick = 
 
 // ---- Chrome ----
 
+$("open").onclick = () => void openFiles();
+$("save").onclick = () => void save().catch(report);
 $("minimize").onclick = () => store.minimize();
 $("maximize").onclick = () => store.toggleMaximize();
 $("quit").onclick = () => store.quit();
 $("open-settings").onclick = () => toggleSettings();
-for (const radio of document.querySelectorAll<HTMLInputElement>("[name=face]")) {
+if (OS === "mac") for (const key of document.querySelectorAll("#keys dt, #keys dd, #actions [title]")) {
+  if (key instanceof HTMLElement && key.title) key.title = keyLabel(key.title);
+  else key.textContent = keyLabel(key.textContent ?? "");
+}
+for (const radio of faceSwitch) {
   radio.onchange = () => setReading(radio.value === "read");
 }
 
@@ -620,6 +749,7 @@ const shortcuts: Record<string, () => unknown> = {
   "ctrl+n": newTab,
   "ctrl+t": newTab,
   "ctrl+w": () => closeTab(session.activeId),
+  "ctrl+shift+t": reopenTab,
   "ctrl+tab": () => cycle(1),
   "ctrl+shift+tab": () => cycle(-1),
   "ctrl+e": () => setReading(settingsOpen ? Boolean(session.active.reading) : !session.active.reading),
@@ -642,7 +772,7 @@ const shortcuts: Record<string, () => unknown> = {
 let userKeys: Record<string, string> = {};
 const KEYS_STARTER = JSON.stringify(
   {
-    "//": 'Key: command. Commands are the names in Ctrl+Shift+P, with an argument after a space. Modifiers: ctrl, alt, shift, e.g. "ctrl+shift+1", "alt+k". "" frees a key. Saved keys apply at once.',
+    "//": 'Key: command. Commands are the names in Ctrl+Shift+P, with an argument after a space. Modifiers: ctrl, alt, shift, e.g. "ctrl+shift+1", "alt+k". On a Mac, ctrl means Command. "" frees a key. Saved keys apply at once.',
     "ctrl+shift+c": "copy",
     "ctrl+shift+v": "paste",
   },
@@ -651,7 +781,7 @@ const KEYS_STARTER = JSON.stringify(
 );
 /** "Shift+Ctrl+X" and "ctrl+shift+x" are the same binding. */
 function canonical(combo: string) {
-  const parts = combo.toLowerCase().replace(/\s/g, "").split(/\+(?!$)/);
+  const parts = combo.toLowerCase().replace(/\s/g, "").replace(/\b(cmd|command)\+/g, "ctrl+").split(/\+(?!$)/);
   const key = parts.pop() ?? "";
   return ["ctrl", "alt", "shift"].filter((m) => parts.includes(m)).map((m) => m + "+").join("") + key;
 }
@@ -664,7 +794,7 @@ const PUNCT: Record<string, string> = {
 /** The keys.json name of a key press. Letters follow the layout; digits and punctuation follow the key, not what Shift or Alt typed. */
 function pressed(e: KeyboardEvent) {
   const key = /^[a-z]$/i.test(e.key) ? e.key : /^(Key|Digit)/.test(e.code) ? e.code.slice(e.code[0] === "K" ? 3 : 5) : PUNCT[e.code] ?? e.key;
-  return `${e.ctrlKey ? "ctrl+" : ""}${e.altKey ? "alt+" : ""}${e.shiftKey ? "shift+" : ""}${key.toLowerCase()}`;
+  return `${mod(e) ? "ctrl+" : ""}${e.altKey ? "alt+" : ""}${e.shiftKey ? "shift+" : ""}${key.toLowerCase()}`;
 }
 
 async function loadKeys() {
@@ -684,7 +814,7 @@ async function loadKeys() {
   }
 }
 
-/** keys.json opens as a tab, or in whatever Windows opens .json with. */
+/** keys.json opens as a tab, or in whatever the system opens .json with. */
 async function openKeys(where: string) {
   let text = await store.load("keys").catch(() => null);
   if (text === null) await store.save("keys", (text = KEYS_STARTER));
@@ -731,15 +861,16 @@ addEventListener("contextmenu", (e) => {
 addEventListener(
   "keydown",
   (e) => {
-    if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "f" && !settingsOpen && session.active.reading) {
+    if (mod(e) && !e.shiftKey && e.key.toLowerCase() === "f" && !settingsOpen && session.active.reading) {
       e.preventDefault();
       return openFind();
     }
     // F5 and Ctrl+R would reload the page and throw away every tab's undo history. With vim keys
     // on, Ctrl+R inside the editor is redo, and vim cancels the reload itself.
-    const reload = e.key === "F5" || (e.ctrlKey && e.key.toLowerCase() === "r");
+    const reload = e.key === "F5" || (mod(e) && e.key.toLowerCase() === "r");
     if (reload && !(settings.vim && (e.target as Element).closest?.(".cm-editor"))) return e.preventDefault();
-    const combo = `${e.ctrlKey ? "ctrl+" : ""}${e.shiftKey ? "shift+" : ""}${e.key.toLowerCase()}`;
+    // Command+Tab is macOS's own, so tabs cycle with the real Control key there too.
+    const combo = `${mod(e) || (e.ctrlKey && e.key === "Tab") ? "ctrl+" : ""}${e.shiftKey ? "shift+" : ""}${e.key.toLowerCase()}`;
     const bound = userKeys[pressed(e)];
     if (bound === "") return;
     if (bound) {
@@ -753,7 +884,7 @@ addEventListener(
     if ((combo === "ctrl+shift+c" || combo === "ctrl+shift+v") && typingIn(e)) return;
     // With Vim keys on, these mean delete-word, jump back, complete, indent and scroll. :q :e
     // :new and :md do what the shortcuts did, so inside the editor vim keeps its keys.
-    if (settings.vim && vimOwns.has(combo) && (e.target as Element).closest?.(".cm-editor")) return;
+    if (settings.vim && OS !== "mac" && vimOwns.has(combo) && (e.target as Element).closest?.(".cm-editor")) return;
     const action = (!e.altKey && shortcuts[combo]) || (settingsOpen && e.key === "Escape" && (() => toggleSettings(false)));
     if (!action) return;
     e.preventDefault();
@@ -777,6 +908,7 @@ const commands: Command[] = [
   // vim hands `:q!` over as q with "!" for its argument; the command bar sees the separate q! below.
   { name: "q", aliases: ["quit", "close"], hint: "Close this tab", keys: "Ctrl W", run: (arg) => quitCard(arg === "!") },
   { name: "q!", hint: "Close this tab without asking, unsaved edits and all", run: () => quitCard(true) },
+  { name: "reopen", aliases: ["undoclose"], hint: "Bring back the tab closed last", keys: "Ctrl Shift T", run: reopenTab },
   { name: "wq", aliases: ["x"], hint: "Save, then close this tab", run: () => save().then((saved) => saved && quitCard(), report) },
   { name: "qa", aliases: ["qall", "exit"], hint: "Quit slate. Every tab is kept.", run: () => store.quit() },
   { name: "md", aliases: ["read"], hint: "Flip between Write and Read", keys: "Ctrl E", run: () => setReading(settingsOpen ? Boolean(session.active.reading) : !session.active.reading) },
@@ -784,8 +916,8 @@ const commands: Command[] = [
   { name: "vim", hint: "Turn Vim keys on or off", run: () => (change({ vim: !settings.vim }), report(`Vim keys are ${onOff(settings.vim)}.`)) },
   { name: "wrap", hint: "Wrap long lines, or don't", run: () => change({ wrap: !settings.wrap }) },
   { name: "numbers", aliases: ["nu"], hint: "Show or hide line numbers", run: () => change({ lineNumbers: !settings.lineNumbers }) },
-  { name: "copy", aliases: ["yank"], hint: "Copy the selection to the Windows clipboard", keys: "Ctrl Shift C", run: copy },
-  { name: "paste", hint: "Paste from the Windows clipboard", keys: "Ctrl Shift V", run: paste },
+  { name: "copy", aliases: ["yank"], hint: "Copy the selection to the system clipboard", keys: "Ctrl Shift C", run: copy },
+  { name: "paste", hint: "Paste from the system clipboard", keys: "Ctrl Shift V", run: paste },
   { name: "keys", hint: "Rebind shortcuts in keys.json. keys editor opens it in your own editor", run: (arg) => openKeys(arg) },
   { name: "vimrc", hint: "Open your vimrc: mappings and :set lines that run at every start", run: () => void openVimrc() },
   {
@@ -818,7 +950,7 @@ const palette = new Palette($("palette"), commands, {
   fallback(input) {
     const cm = settings.vim && getCM(editor.view);
     if (cm) Vim.handleEx(cm as Parameters<typeof Vim.handleEx>[0], input); // the library types getCM and handleEx inconsistently
-    else report(`No command called "${input.trim().split(/\s/)[0]}". Ctrl+Shift+P lists them all.`);
+    else report(`No command called "${input.trim().split(/\s/)[0]}". ${keyLabel("Ctrl+Shift+P")} lists them all.`);
   },
 });
 
@@ -829,7 +961,7 @@ Vim.defineAction("slateCommands", () => palette.open());
 
 // ---- Vim extras: clipboard, :set options, and a vimrc ----
 
-// Yanks reach the Windows clipboard, and "* means the same as "+. With clipboard=unnamedplus (the
+// Yanks reach the system clipboard, and "* means the same as "+. With clipboard=unnamedplus (the
 // default here, since copying into an agent's terminal is what this app is for) the unnamed
 // register mirrors to the clipboard too; :set clipboard= turns that off.
 Vim.defineOption("clipboard", "unnamedplus", "string", ["cb"]);
@@ -848,7 +980,7 @@ let clipboardWrite: Promise<unknown> = Promise.resolve();
 function clipboardIsUnnamed() {
   return String(Vim.getOption("clipboard") ?? "").includes("unnamed");
 }
-// p and P read the Windows clipboard, so text copied in another app pastes. Text slate yanked itself
+// p and P read the system clipboard, so text copied in another app pastes. Text slate yanked itself
 // keeps its register's shape (a yy pastes as a line); text from elsewhere is a line if it ends in one.
 type Actions = { continuePaste(cm: unknown, args: unknown, vim: unknown, text: string, register: unknown): void };
 type Register = { toString(): string; linewise?: boolean; blockwise?: boolean };
@@ -915,11 +1047,12 @@ for (const command of commands) {
 }
 
 applySettings();
-void fillForm();
 await session.restore();
-show(session.activeId);
+if (launch.files.length || launch.workspace) await receive(launch);
+else show(session.activeId);
+if (!launch.background) store.showWindow();
+performance.mark("ready");
 void showSetAside();
-await receive(launch);
 store.onQuit(flush);
 void applyVimrc();
 void loadKeys();
@@ -941,5 +1074,4 @@ if (leaving) {
   store.quit();
 } else {
   arrive();
-  store.showWindow();
 }
