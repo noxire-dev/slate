@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
+    "site": "vite build --base ./ --outDir site/app --emptyOutDir",
     "tauri": "tauri"
   },
   "dependencies": {

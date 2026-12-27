@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>slate: a notepad you can just close</title>
+<meta name="description" content="A notepad for Windows, macOS and Linux that keeps every tab without asking and shows the markdown your coding agents write as a page. Open source, no account, no AI.">
+<link rel="canonical" href="https://slate.mirako.computer/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://slate.mirako.computer/">
+<meta property="og:title" content="Close it. It's all still there.">
+<meta property="og:description" content="slate is an open-source notepad for Windows, macOS and Linux. It keeps every tab without asking.">
+<meta property="og:image" content="https://slate.mirako.computer/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffd43b">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="excalifont.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="demo.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a class="mark" href="#top">slate</a>
+  <nav aria-label="Page">
+    <a href="#notepad">Next to Notepad</a>
+    <a href="#get">Get it</a>
+    <a href="https://github.com/noxire-dev/slate">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="hero" id="top">
+  <div class="hero-words">
+    <h1>Close it. <br>It’s all still there.</h1>
+    <div class="hero-side">
+      <p>A notepad that keeps every tab without asking, and shows what your agents write as a page.</p>
+      <a class="button" href="#get">Get slate</a>
+      <small>Free and open source. <br>For Windows, macOS and Linux.</small>
+    </div>
+  </div>
+
+  <div class="demo" id="demo" data-state="open">
+    <div class="demo-tools">
+      <button class="button light" id="toggle" type="button">Close slate</button>
+      <p id="says" role="status">This is slate itself, running in your browser. Type something, then close it.</p>
+    </div>
+    <div class="stage">
+      <iframe id="app" title="slate, running in this page"></iframe>
+      <button class="reopen" id="reopen" type="button" hidden><img src="icon.svg" width="88" height="88" alt=""><span>Open slate</span></button>
+      <noscript><img src="read.webp" width="2080" height="1440" alt="slate showing a plan as a rendered page."></noscript>
+    </div>
+  </div>
+</section>
+
+<section class="without">
+  <h2>What it leaves out</h2>
+  <ul id="struck">
+    <li><span>“Save changes?”</span></li>
+    <li><span>An account</span></li>
+    <li><span>An assistant</span></li>
+    <li><span>Telemetry</span></li>
+    <li><span>The internet</span></li>
+  </ul>
+  <div class="points">
+    <p><b>It can’t phone home.</b> slate has no network code, not even an update check. A link you click opens in your browser.</p>
+    <p><b>Your notes are locked.</b> Unsaved text is encrypted on disk with a key from your own system.</p>
+    <p><b>It’s small.</b> The Windows installer is 2.4 MB. A 2 MB file opened as a page in 0.12 seconds on our PC.</p>
+  </div>
+</section>
+
+<section class="field read">
+  <div class="words">
+    <h2>Read</h2>
+    <p class="lead">Your agent wrote a plan. Now you can read it.</p>
+    <p>Ctrl+E turns markdown into a page: code in colour, tables, tasks and an outline.</p>
+    <p>Click <code>src/auth/session.ts:42</code> and that file opens at line 42.</p>
+  </div>
+  <img src="read.webp" width="2080" height="1440" alt="PLAN.md in slate's Read view: a handwritten heading, a task list with two of four done, highlighted code and a table." loading="lazy">
+</section>
+
+<section class="field queue">
+  <div class="words">
+    <h2>Queue</h2>
+    <div>
+      <p class="lead">It arrives. You keep typing.</p>
+      <p>Your agent files its report as a tab, with a dot on it until you look. slate doesn’t jump in front of you, and it doesn’t even have to be open.</p>
+    </div>
+  </div>
+  <div class="arrive">
+    <div class="paste"><span>Put this in your CLAUDE.md</span><code id="line">After writing a plan, report or review file, run `slate add --read &lt;file&gt;`.</code><button class="button" id="copy" type="button">Copy</button></div>
+    <img src="tabs.webp" width="2080" height="520" alt="slate's tabs. review.md has just arrived and carries a violet dot, while the note being written stays on screen." loading="lazy">
+  </div>
+</section>
+
+<section class="field vim">
+  <img src="vim.webp" width="2080" height="1440" alt="slate with vim keys on: normal mode in the corner and the list of commands open." loading="lazy">
+  <div class="words">
+    <h2>:vim</h2>
+    <p class="lead">Your fingers already know it.</p>
+    <p>Vim keys are built in, and off until you ask. Mappings go in a vimrc, and yanks go to your clipboard.</p>
+    <p>Never touched vim? You’ll never notice it’s there.</p>
+  </div>
+</section>
+
+<section class="versus" id="notepad">
+  <h2>Next to Notepad</h2>
+  <table>
+    <thead><tr><td></td><th scope="col">slate</th><th scope="col">Notepad, Windows 11</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Runs on</th><td>Windows, macOS, Linux</td><td>Windows</td></tr>
+      <tr><th scope="row">Keeps unsaved tabs</th><td>Yes</td><td>Yes</td></tr>
+      <tr><th scope="row">Markdown</th><td>A page to read, code in colour</td><td>Formatting while you edit</td></tr>
+      <tr><th scope="row">AI</th><td>None</td><td><a href="https://support.microsoft.com/windows/enhance-your-writing-with-ai-in-notepad-4088b954-c97b-46dc-813f-959be01746d5">Write, Rewrite and Summarize</a>. You can turn them off</td></tr>
+      <tr><th scope="row">Vim keys</th><td>Yes, if you want them</td><td>No</td></tr>
+      <tr><th scope="row">Source code</th><td><a href="https://github.com/noxire-dev/slate">Open, MIT</a></td><td>Closed</td></tr>
+      <tr><th scope="row">Signed installer</th><td>Not yet</td><td>Yes</td></tr>
+      <tr><th scope="row">Already on your PC</th><td>No</td><td>Yes</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="get" id="get">
+  <h2>Get slate</h2>
+  <p class="lead">There’s no download yet. Until the first release, you build it, with Bun and Rust.</p>
+  <pre><code>git clone https://github.com/noxire-dev/slate
+cd slate
+bun install
+bun run tauri build</code></pre>
+  <div class="points">
+    <p><b>Windows</b> You get an installer. It needs no admin rights, and puts <code>slate</code> on your PATH.</p>
+    <p><b>macOS 14.5 or later</b> You get a .dmg. Drag slate to Applications.</p>
+    <p><b>Linux</b> You get a .deb, an .rpm and an AppImage. Install <a href="https://v2.tauri.app/start/prerequisites/#linux">Tauri’s packages</a> first.</p>
+  </div>
+</section>
+</main>
+
+<footer class="end">
+  <p>Go on. <br>Close the tab.</p>
+  <small>If you typed something up there, it’ll be here when you come back.</small>
+  <div class="small">
+    <span><a href="https://github.com/noxire-dev/slate">Source</a> <a href="https://github.com/noxire-dev/slate/blob/main/LICENSE">License</a> <a href="https://mirako.computer/">Made at Mirako</a></span>
+    <span>Not connected to Microsoft.</span>
+  </div>
+</footer>
+</body>
+</html>

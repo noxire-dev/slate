@@ -50,6 +50,13 @@ agents write. It is meant for public release, so strangers install it. `PRODUCT.
 - Done or found something: tick or add it in `LOOSE-ENDS.md`, and say how it was checked (typechecked, browser
   build, or real exe).
 
+## The website
+
+`site/` is the page for `slate.mirako.computer`: plain HTML, CSS and one script. Its hero runs slate's real front end on
+`BrowserStore`, which `bun run site` builds into `site/app/` (ignored by git). Look at it with `bun run site`, then
+`python -m http.server 4322 -d site`. Its claims come from the README, so change both. The screenshots (`read`, `tabs`,
+`vim`) are of made-up tabs. `vercel.json` holds the build settings. Deploying is public: ask the owner first.
+
 ## Checks
 
 Run from the repo root unless noted.

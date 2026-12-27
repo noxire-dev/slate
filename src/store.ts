@@ -124,8 +124,9 @@ export class TauriStore implements Store {
   }
 }
 
-/** Stands in for the disk when the UI runs in a plain browser (`bun run dev`). */
+/** Stands in for the disk when the UI runs in a plain browser: `bun run dev`, and the demo on the website (`site/`). */
 export class BrowserStore implements Store {
+  private flush = async () => {};
   load = async (name: string) => localStorage.getItem(name);
   save = async (name: string, json: string) => localStorage.setItem(name, json);
   openState = async () => {};
@@ -142,12 +143,14 @@ export class BrowserStore implements Store {
   showWindow() {}
   // A browser can't enumerate fonts without a permission prompt, so it probes a list of likely ones.
   listFonts = async () => installedMonoFonts().map((name) => ({ name, mono: true }));
-  quit() {}
+  /** The page around the demo closes the window, once everything is kept. */
+  quit = () => void this.flush().then(() => parent.postMessage("slate:quit", location.origin));
   minimize() {}
   toggleMaximize() {}
   openExternal = (url: string) => void window.open(url, "_blank", "noopener");
   onFiles() {}
   onQuit(handler: () => Promise<void>) {
+    this.flush = handler;
     addEventListener("beforeunload", () => void handler());
   }
 }

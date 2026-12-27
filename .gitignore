@@ -25,3 +25,6 @@ dist-ssr
 
 # Design-tool scratch (impeccable reviews, screenshots, caches)
 .impeccable/
+
+# slate's front end, built into the website's demo by `bun run site`
+site/app/

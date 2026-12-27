@@ -91,7 +91,9 @@ Found on the way and fixed, each with a check in `session.test.ts` or `scripts/v
 
 ## Website (2026-12-27)
 
-- [x] slate has a page at `mirako.computer/slate` (repo `mirako-website`, `slate.html`). Its screenshots come from the browser build with made-up tabs. Update its "Get it" section when there is a release.
+- [x] The page is in `site/`, for `slate.mirako.computer`. The demo in its hero was tested in Chrome at 390, 820 and 1440 px: type, close, open, reload, and follow a cited file to its line.
+- [ ] Not deployed: it needs a Vercel project for this repo with that domain. `mirako.computer/slate` will redirect there.
+- [ ] "Get slate" on the page says to build it, because there is no release. Change it with the first one.
 - [x] Read in a window under 620 px left an empty status island at the bottom left. Seen fixed in the browser build.
 
 ## Costly
