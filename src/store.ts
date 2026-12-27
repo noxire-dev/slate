@@ -124,31 +124,59 @@ export class TauriStore implements Store {
   }
 }
 
+/** What the website around the demo (`site/demo.js`) does in the place of Windows. */
+export interface Host {
+  confirm(message: string): Promise<boolean>;
+  pickOpen(): Promise<string[]>;
+  pickSave(suggested: string): Promise<string | null>;
+  minimize(): void;
+  toggleMaximize(): void;
+  quit(): void;
+  /** Hands over the way in for files, for the demo's agent. */
+  onFiles(handler: (launch: Launch) => void): void;
+}
+
 /** Stands in for the disk when the UI runs in a plain browser: `bun run dev`, and the demo on the website (`site/`). */
 export class BrowserStore implements Store {
+  private host = (parent as { slateHost?: Host }).slateHost;
   private flush = async () => {};
   load = async (name: string) => localStorage.getItem(name);
   save = async (name: string, json: string) => localStorage.setItem(name, json);
-  openState = async () => {};
+  openState = async () => {
+    throw new Error("A browser has no other editor to open it in. The app does.");
+  };
   takeSetAside = async () => [];
   readClipboard = () => navigator.clipboard.readText();
   writeClipboard = (text: string) => navigator.clipboard.writeText(text);
-  readFile = async (path: string) => ({ text: localStorage.getItem(`file:${path}`) ?? "", encoding: "utf-8" });
+  readFile = async (path: string) => {
+    const text = localStorage.getItem(`file:${path}`);
+    if (text === null) throw new Error(`${path} was not found`);
+    return { text, encoding: "utf-8" };
+  };
   stamp = async (path: string) => localStorage.getItem(`file:${path}`);
   writeFile = async (path: string, text: string) => localStorage.setItem(`file:${path}`, text);
-  pickOpen = async () => [];
-  pickSave = async (suggested: string) => prompt("Save as", suggested);
-  confirm = async (message: string) => confirm(message);
+  pickOpen = async () => this.host?.pickOpen() ?? [];
+  pickSave = async (suggested: string) => (this.host ? this.host.pickSave(suggested) : prompt("Save as", suggested));
+  confirm = async (message: string) => (this.host ? this.host.confirm(message) : confirm(message));
   launch = async () => ({ files: [], read: false, scratch: false, background: false });
   showWindow() {}
   // A browser can't enumerate fonts without a permission prompt, so it probes a list of likely ones.
   listFonts = async () => installedMonoFonts().map((name) => ({ name, mono: true }));
-  /** The page around the demo closes the window, once everything is kept. */
-  quit = () => void this.flush().then(() => parent.postMessage("slate:quit", location.origin));
-  minimize() {}
-  toggleMaximize() {}
+  quit = () => void this.flush().then(() => this.host?.quit());
+  minimize = () => this.host?.minimize();
+  toggleMaximize = () => this.host?.toggleMaximize();
   openExternal = (url: string) => void window.open(url, "_blank", "noopener");
-  onFiles() {}
+  /** Dropped files are copied in, since a page never learns where they came from. */
+  onFiles(handler: (launch: Launch) => void) {
+    this.host?.onFiles(handler);
+    addEventListener("dragover", (e) => e.preventDefault());
+    addEventListener("drop", async (e) => {
+      e.preventDefault();
+      const dropped = [...(e.dataTransfer?.files ?? [])];
+      const files = await Promise.all(dropped.map(async (file) => (await this.writeFile(file.name, await file.text()), file.name)));
+      if (files.length) handler({ files, read: false, scratch: false, background: false });
+    });
+  }
   onQuit(handler: () => Promise<void>) {
     this.flush = handler;
     addEventListener("beforeunload", () => void handler());

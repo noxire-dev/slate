@@ -120,6 +120,23 @@ await slate.press("ctrl+shift+t");
 await slate.until(`${selected("one.md")} && ${editor}.includes('rewritten')`, "ctrl+shift+t to bring it back");
 check("a closed tab comes back", true);
 
+// Changes since the last save: shown, dropped, and brought back by undo.
+const state = "document.getElementById('state')";
+const review = "document.getElementById('review')";
+await slate.type("UNWANTED ");
+await slate.until(`${state}.textContent.startsWith('Edited')`);
+await slate.evaluate(`${state}.click()`);
+await slate.until(`!${review}.hidden && ${review}.textContent.includes('1 change since')`, "the change to be marked");
+await slate.evaluate("document.getElementById('revert-all').click()");
+await slate.until(`${state}.textContent.startsWith('Saved') && ${review}.hidden && !${editor}.includes('UNWANTED')`, "the last save to come back");
+await slate.press("ctrl+z");
+await slate.until(`${state}.textContent.startsWith('Edited') && ${editor}.includes('UNWANTED')`, "undo to take the revert back");
+await slate.evaluate(`${state}.click()`);
+await slate.until(`!${review}.hidden`);
+await slate.evaluate("document.getElementById('revert-all').click()");
+await slate.until(`${state}.textContent.startsWith('Saved')`);
+check("changes since the last save can be seen, dropped, and brought back", !readFileSync(at("one.md"), "utf8").includes("UNWANTED"));
+
 // Reading: a long page keeps its place, and its last heading can be reached at once.
 await slate.evaluate(`(${click("Long")}, 0)`);
 await slate.until(selected("Long"));

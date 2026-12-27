@@ -17,6 +17,7 @@ Both fonts are licensed under the SIL Open Font License, Version 1.1. The full l
 | @codemirror/commands | 6.11.1 | MIT |
 | @codemirror/language | 6.12.4 | MIT |
 | @codemirror/language-data | 6.5.2 | MIT |
+| @codemirror/merge | 6.13.0 | MIT |
 | @codemirror/search | 6.7.2 | MIT |
 | @codemirror/state | 6.7.5 | MIT |
 | @codemirror/view | 6.43.12 | MIT |

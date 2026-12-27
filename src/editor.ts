@@ -20,6 +20,7 @@ import {
   placeholder,
   rectangularSelection,
 } from "@codemirror/view";
+import type { Chunk } from "@codemirror/merge";
 import { tags as t } from "@lezer/highlight";
 import { getCM, vim } from "@replit/codemirror-vim";
 import { keyLabel } from "./platform";
@@ -105,6 +106,9 @@ export class Editor {
   /** Spelling is per tab: on for notes and markdown, off for code, where every identifier would be underlined. */
   private spelling = new Compartment();
   private prose = new Map<string, boolean>();
+  /** Marks what differs from the last save, in the text itself. Off unless asked for. */
+  private review = new Compartment();
+  private merge: typeof import("@codemirror/merge") | null = null;
 
   constructor(parent: HTMLElement, private settings: Settings, private events: EditorEvents) {
     this.view = new EditorView({ parent });
@@ -167,6 +171,50 @@ export class Editor {
     const { doc } = this.view.state;
     const { from } = doc.line(Math.min(Math.max(number, 1), doc.lines));
     this.view.dispatch({ selection: { anchor: from }, effects: EditorView.scrollIntoView(from, { y: "center" }) });
+  }
+
+  /** Shows what differs from `original` in the tab on screen, each change with a button to undo it. */
+  async compare(original: string) {
+    const id = this.shown;
+    const merge = (this.merge ??= await import("@codemirror/merge"));
+    const view = merge.unifiedMergeView({
+      original,
+      mergeControls(type, action) {
+        const button = document.createElement("button");
+        button.hidden = type === "accept"; // keeping a change is what saving is for
+        button.textContent = "Revert";
+        button.title = "Put this part back to the last save";
+        button.onmousedown = action;
+        button.onkeydown = (e) => (e.key === "Enter" || e.key === " ") && action(e as unknown as MouseEvent);
+        return button;
+      },
+    });
+    this.apply(this.review.reconfigure(view), id);
+  }
+  stopComparing(id: string) {
+    this.apply(this.review.reconfigure([]), id);
+  }
+  /** The changes marked by `compare`. */
+  changes(): readonly Chunk[] {
+    return this.merge?.getChunks(this.view.state)?.chunks ?? [];
+  }
+  /** Moves to the next change, or the previous one, going round at the ends. */
+  goToChange(dir: 1 | -1) {
+    const { doc, selection } = this.view.state;
+    const starts = this.changes().map((c) => Math.min(c.fromB, doc.length));
+    const { head } = selection.main;
+    const to = dir > 0 ? (starts.find((at) => at > head) ?? starts[0]) : (starts.filter((at) => at < head).at(-1) ?? starts.at(-1));
+    if (to !== undefined) this.view.dispatch({ selection: { anchor: to }, effects: EditorView.scrollIntoView(to, { y: "center" }) });
+  }
+
+  /** Swaps the text for another version as one edit, so undo brings the old one back. */
+  replace(text: string) {
+    const now = this.text();
+    let from = 0;
+    while (from < now.length && now[from] === text[from]) from++;
+    let end = 0;
+    while (end < Math.min(now.length, text.length) - from && now.at(-1 - end) === text.at(-1 - end)) end++;
+    this.view.dispatch({ changes: { from, to: now.length - end, insert: text.slice(from, text.length - end) }, userEvent: "revert" });
   }
 
   cursor() {
@@ -243,6 +291,7 @@ export class Editor {
         rectangularSelection(),
         crosshairCursor(),
         this.spelling.of([]),
+        this.review.of([]),
         EditorView.scrollMargins.of(() => ({ bottom: 64 })),
         placeholder(keyLabel("Type. slate keeps it, saved or not.   Ctrl+Shift+P lists everything it can do.")),
         highlightSelectionMatches(),

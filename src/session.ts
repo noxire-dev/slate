@@ -26,6 +26,9 @@ export interface Tab {
   state?: "vimrc" | "keys";
 }
 
+/** A file's content as slate holds it. */
+export type OnDisk = Pick<Tab, "text" | "crlf" | "encoding" | "disk">;
+
 type SavedTab = Omit<Tab, "text"> & { text?: string };
 interface Saved {
   active: string;
@@ -210,7 +213,7 @@ export class Session {
   async save(id: string, saveAs = false, to?: string): Promise<boolean> {
     const tab = this.tabs.find((t) => t.id === id)!;
     await this.wake(id);
-    const path = to ?? ((!saveAs && tab.path) || (await this.store.pickSave(tab.path ?? `${title(tab)}.txt`)));
+    const path = to ?? ((!saveAs && tab.path) || (await this.store.pickSave(tab.path ?? `${title(tab).replace(/[. ]+$/, "")}.txt`)));
     if (!path) return false;
     if (path === tab.path && (await this.refresh(id)) === "conflict") {
       const overwrite = await this.store.confirm(
@@ -233,6 +236,25 @@ export class Session {
       else this.saving.delete(id);
     }
     Object.assign(tab, { path, conflict: false, disk: fingerprint(saved, tab.crlf) });
+    return true;
+  }
+
+  /** What the tab would go back to: its file as it is now. Throws, in the user's words, if there is no such thing. */
+  async lastSaved(id: string): Promise<OnDisk> {
+    const tab = this.tabs.find((t) => t.id === id)!;
+    if (tab.state) return fromDisk({ text: (await this.store.load(tab.state)) ?? "", encoding: "utf-8" });
+    if (!tab.path) throw new Error("This note was never saved to a file, so there is no older version to go back to.");
+    return this.read(id, tab.path).catch((error) => {
+      throw new Error(`${title(tab)} can't be read, so your version stays as it is (${String(error).replace(/^Error: /, "")}).`);
+    });
+  }
+
+  /** Marks the tab as saved if its text is what the file holds. False, and nothing changes, if it isn't. */
+  settle(id: string, saved: OnDisk): boolean {
+    const tab = this.tabs.find((t) => t.id === id);
+    if (!tab || tab.text !== saved.text) return false;
+    Object.assign(tab, saved, { dirty: false, conflict: false });
+    delete tab.gone;
     return true;
   }
 
@@ -270,7 +292,7 @@ function samePath(a: string, b: string): boolean {
   return a === b || (/^([a-z]:|\\\\)/i.test(a) && a.toLowerCase() === b.toLowerCase());
 }
 
-function fromDisk(file: TextFile): Pick<Tab, "text" | "crlf" | "encoding" | "disk"> {
+function fromDisk(file: TextFile): OnDisk {
   const text = file.text.replace(/\r\n/g, "\n");
   const crlf = file.text.includes("\r\n");
   return { text, crlf, encoding: file.encoding, disk: fingerprint(text, crlf) };

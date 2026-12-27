@@ -5,7 +5,7 @@ import { Editor, ink, languageName } from "./editor";
 import { lineReference, renderPage, resolveLink, type Page } from "./markdown";
 import { Palette, resolve, type Command } from "./palette";
 import { defaultMono, keyLabel, mod, OS } from "./platform";
-import { Session, title, type Tab } from "./session";
+import { Session, title, type OnDisk, type Tab } from "./session";
 import { parseSettings, type Settings } from "./settings";
 import { BrowserStore, TauriStore, type FontFamily, type Launch, type Store } from "./store";
 import { HOME, parseIndex, workspaceFor } from "./workspaces";
@@ -33,6 +33,7 @@ const editor = new Editor($("editor"), settings, {
   edited() {
     const tab = shownTab();
     if (tab && !tab.dirty) ((tab.dirty = true), render());
+    if (reviewing) renderReviewSoon();
     scheduleFlush();
   },
   moved: renderRuleSoon,
@@ -63,6 +64,8 @@ function scheduleFlush() {
 function flush() {
   clearTimeout(flushTimer);
   sync();
+  // Put back piece by piece, or by undoing: with nothing left to show, the marks go.
+  if (reviewing && session.settle(reviewing.id, reviewing.saved)) stopReview();
   render();
   return session.persist();
 }
@@ -82,6 +85,7 @@ const isMarkdown = (tab: Tab) => !tab.path || /\.(md|markdown|mdx|txt)$/i.test(t
 
 function show(id: string) {
   sync(); // what was typed while this tab was on its way belongs to the one still in the editor
+  if (reviewing && reviewing.id !== id) stopReview();
   session.activeId = id;
   session.active.unread = false;
   settingsOpen = false;
@@ -119,6 +123,7 @@ function flip() {
   for (const each of faces) each.hidden = each !== face;
   if (face.id === "editor") editor.arrive();
   if (face.id !== "reader") ((outline.hidden = true), (find.hidden = true));
+  $("review").hidden = !reviewing || face.id !== "editor";
   if (face.id === "reader") {
     clearMatches();
     const top = readingAt.get(tab.id) ?? 0;
@@ -165,6 +170,7 @@ function setReading(reading: boolean) {
   if (!settingsOpen && Boolean(tab.reading) === reading) return;
   sync();
   tab.reading = reading;
+  if (reading) stopReview();
   settingsOpen = false;
   flip();
   scheduleFlush();
@@ -244,7 +250,9 @@ function renderRule() {
   $("where").textContent = problem;
   const saved = tab.conflict ? "Changed on disk" : tab.dirty ? "Edited" : "Saved";
   $("state").textContent = settingsOpen ? "" : tab.path ? `${saved}, ${languageName(tab)}` : "Kept";
-  $("state").title = tab.path ?? "Not a file yet. slate keeps it until you close the tab.";
+  const changed = Boolean((tab.path || tab.state) && (tab.dirty || tab.conflict));
+  $<HTMLButtonElement>("state").disabled = !changed;
+  $("state").title = changed ? "See what changed since the last save" : tab.path ?? "Not a file yet. slate keeps it until you close the tab.";
   for (const radio of faceSwitch) {
     radio.checked = !settingsOpen && radio.value === (tab.reading ? "read" : "write");
     radio.disabled = radio.value === "read" && !isMarkdown(tab);
@@ -257,6 +265,7 @@ function renderRule() {
 
 /** The tab's text was replaced from disk. Whatever the editor holds of it is stale, and is swapped at once. */
 function retake(tab: Tab) {
+  if (reviewing?.id === tab.id) stopReview();
   const onView = editor.shown === tab.id;
   editor.drop(tab.id);
   if (!onView) return;
@@ -273,6 +282,68 @@ async function checkDisk() {
   if (found === "reloaded") retake(tab); // even if the user has moved on
   if (found === "same" || tab !== session.active) return renderRule();
   render();
+  if (found === "conflict" && reviewing) void review(false); // the marks compare with a file that has moved on
+}
+
+// ---- What changed since the last save, and the way back ----
+
+/** The tab whose changes are marked, and the version they are measured against. */
+let reviewing: { id: string; saved: OnDisk } | null = null;
+
+/** The active tab's last save, or null if there is none, nothing differs from it, or the user has moved on. */
+async function lastSaved(): Promise<OnDisk | null> {
+  sync();
+  const [here, tab] = [session, session.active];
+  const saved = await here.lastSaved(tab.id).catch(report);
+  if (!saved || session !== here || session.active !== tab || editor.shown !== tab.id) return null;
+  sync();
+  if (!here.settle(tab.id, saved)) return saved;
+  stopReview();
+  render();
+  report("Nothing has changed since the last save.");
+  return null;
+}
+
+/** Marks every change in the text. `jump` goes to the first one. */
+async function review(jump = true) {
+  const saved = await lastSaved();
+  if (!saved) return;
+  setReading(false);
+  if (settingsOpen) toggleSettings(false);
+  const id = session.activeId;
+  await editor.compare(saved.text);
+  if (editor.shown !== id) return;
+  reviewing = { id, saved };
+  $("review").hidden = false;
+  if (jump && !editor.changes().some((c) => editor.cursor().pos >= c.fromB && editor.cursor().pos <= c.toB)) editor.goToChange(1);
+  renderReview();
+}
+function stopReview() {
+  if (!reviewing) return;
+  editor.stopComparing(reviewing.id);
+  reviewing = null;
+  $("review").hidden = true;
+}
+let reviewFrame = 0;
+function renderReviewSoon() {
+  reviewFrame ||= requestAnimationFrame(() => ((reviewFrame = 0), renderReview()));
+}
+function renderReview() {
+  const n = editor.changes().length;
+  $("review").querySelector(".count")!.textContent = `${n} change${n === 1 ? "" : "s"} since the last save`;
+}
+
+/** Puts the active tab back to its last save. One edit, so undo takes it back. */
+async function revert() {
+  const saved = await lastSaved();
+  if (!saved) return;
+  stopReview();
+  editor.replace(saved.text);
+  sync();
+  session.settle(session.activeId, saved);
+  if (session.active.reading) flip();
+  await flush();
+  report(keyLabel(`Back to the last save. ${session.active.reading ? "In Write, " : ""}Ctrl+Z undoes that.`));
 }
 
 // ponytail: polls the active tab's file stamp once a second rather than watching the filesystem.
@@ -397,6 +468,7 @@ async function save(saveAs = false, to?: string): Promise<boolean> {
   sync();
   const tab = session.active;
   if (tab.state) {
+    stopReview();
     tab.dirty = false;
     await store.save(tab.state, tab.text).catch((error) => ((tab.dirty = true), Promise.reject(error)));
     await (tab.state === "vimrc" ? applyVimrc() : loadKeys());
@@ -406,6 +478,7 @@ async function save(saveAs = false, to?: string): Promise<boolean> {
   }
   const before = tab.text;
   if (!(await session.save(tab.id, saveAs, to))) return false;
+  if (reviewing?.id === tab.id) stopReview();
   // Saving an unedited tab whose file had just been rewritten takes the new text instead.
   if (tab.text !== before && !tab.dirty && editor.shown === tab.id) retake(tab);
   void editor.setLanguage(tab);
@@ -734,6 +807,10 @@ for (const b of find.querySelectorAll<HTMLButtonElement>("button")) b.onclick = 
 
 $("open").onclick = () => void openFiles();
 $("save").onclick = () => void save().catch(report);
+$("state").onclick = () => void (reviewing ? stopReview() : review());
+for (const b of $("review").querySelectorAll<HTMLButtonElement>("[data-dir]")) b.onclick = () => editor.goToChange(b.dataset.dir === "1" ? 1 : -1);
+$("revert-all").onclick = () => void revert().then(focusFace);
+$("review-done").onclick = () => (stopReview(), focusFace());
 $("minimize").onclick = () => store.minimize();
 $("maximize").onclick = () => store.toggleMaximize();
 $("quit").onclick = () => store.quit();
@@ -909,7 +986,9 @@ const onOff = (on: boolean) => (on ? "on" : "off");
 const commands: Command[] = [
   { name: "w", aliases: ["write", "save"], hint: "Save to a file", keys: "Ctrl S", run: (arg) => save(false, typedPath(arg) ?? undefined).catch(report) },
   { name: "saveas", hint: "Save under a new name", keys: "Ctrl Shift S", run: () => save(true).catch(report) },
-  { name: "e", aliases: ["edit", "open"], hint: "Open a file", keys: "Ctrl O", run: (arg) => openFiles(typedPath(arg) ? [typedPath(arg)!] : undefined) },
+  { name: "e", aliases: ["edit", "open"], hint: "Open a file", keys: "Ctrl O", run: (arg) => arg === "!" ? revert() : openFiles(typedPath(arg) ? [typedPath(arg)!] : undefined) },
+  { name: "changes", aliases: ["diff"], hint: "Show what changed since the last save, and undo any of it", run: () => (reviewing ? stopReview() : review()) },
+  { name: "revert", aliases: ["e!"], hint: "Go back to the last save, dropping every change since", run: revert },
   { name: "new", aliases: ["tabnew"], hint: "New tab", keys: "Ctrl N", run: newTab },
   // vim hands `:q!` over as q with "!" for its argument; the command bar sees the separate q! below.
   { name: "q", aliases: ["quit", "close"], hint: "Close this tab", keys: "Ctrl W", run: (arg) => quitCard(arg === "!") },

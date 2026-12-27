@@ -53,6 +53,14 @@
           <button type="button" class="icon" data-dir="1" aria-label="Next match"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg></button>
         </div>
 
+        <div id="review" class="island" role="group" aria-label="Changes since the last save" hidden>
+          <span class="count" role="status"></span>
+          <button type="button" class="icon" data-dir="-1" aria-label="Previous change" title="Previous change"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 6.5l3-3 3 3"/></svg></button>
+          <button type="button" class="icon" data-dir="1" aria-label="Next change" title="Next change"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg></button>
+          <button type="button" id="revert-all" class="quiet" title="Go back to the last save (:revert)">Revert all</button>
+          <button type="button" id="review-done" class="icon" aria-label="Hide the marks" title="Hide the marks. Your changes stay."><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 1.5l7 7m0-7l-7 7"/></svg></button>
+        </div>
+
         <section id="settings" aria-labelledby="settings-title" hidden>
           <h1 id="settings-title">Settings</h1>
           <p class="note">Saved as you change them.</p>
@@ -128,6 +136,8 @@
             <div><dt>Ctrl Shift O</dt><dd>Headings of the page you are reading</dd></div>
             <div><dt>Ctrl ,</dt><dd>Settings</dd></div>
             <div><dt>Ctrl Shift P</dt><dd>Every command, in a list you can search</dd></div>
+            <div><dt>:changes</dt><dd>What changed since the last save. So does a click on Edited.</dd></div>
+            <div><dt>:revert</dt><dd>Go back to the last save</dd></div>
             <div><dt>:</dt><dd>The same list, with Vim keys on</dd></div>
             <div><dt>:vimrc</dt><dd>Mappings and :set lines that run at every start</dd></div>
           </dl>
@@ -146,7 +156,7 @@
         <span id="mode"></span>
         <span id="pos"></span>
         <span id="count"></span>
-        <span id="state"></span>
+        <button id="state" type="button"></button>
         <span id="where"></span>
       </footer>
       <div id="actions" class="island">

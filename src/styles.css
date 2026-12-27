@@ -207,6 +207,9 @@ button, input, select { font: inherit; color: inherit; }
 #actions { right: 24px; }
 #status > * { padding: 0 8px; }
 #status > :empty { display: none; }
+#state { height: 28px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; }
+#state:enabled { color: var(--ink); }
+#state:enabled:hover { background: var(--surface-low); }
 #status:not(:has(> :not(:empty))) { display: none; }
 
 #mode { height: 28px; border-radius: 7px; background: var(--surface); color: var(--primary-ink); font-weight: 600; line-height: 28px; }
@@ -325,6 +328,23 @@ button, input, select { font: inherit; color: inherit; }
 #find .icon { width: 28px; height: 28px; color: var(--muted); }
 #find .icon:hover { background: var(--surface-low); color: var(--ink); }
 #find .icon svg { width: 12px; height: 12px; stroke-width: 1.5; }
+/* The same island over Write: what changed since the last save. */
+#review { top: 52px; right: 24px; bottom: auto; }
+#review .count { min-width: 178px; padding: 0 8px 0 10px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+#review .icon { width: 28px; height: 28px; color: var(--muted); }
+#review .icon:hover { background: var(--surface-low); color: var(--ink); }
+#review .icon svg { width: 12px; height: 12px; stroke-width: 1.5; }
+#editor .cm-changedLine { background: var(--wash-green); }
+#editor .cm-changedText { background: light-dark(rgb(47 158 68 / 0.22), rgb(105 219 124 / 0.24)); }
+#editor .cm-deletedChunk { padding: 0 24px 0 12px; background: var(--wash-red); }
+#editor .cm-deletedChunk .cm-deletedText { background: light-dark(rgb(201 42 42 / 0.18), rgb(255 135 135 / 0.24)); }
+#editor .cm-changeGutter { width: 3px; padding: 0; }
+#editor .cm-changedLineGutter { background: var(--green); }
+#editor .cm-deletedLineGutter { background: var(--red); }
+#editor .cm-chunkButtons { inset-inline-end: 24px; }
+#editor .cm-chunkButtons button { height: 22px; margin: 0; padding: 0 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--island); color: var(--ink); font: 600 12px/1 var(--ui); }
+#editor .cm-chunkButtons button:is(:hover, :focus-visible) { border-color: var(--primary); color: var(--primary-ink); }
+
 #reader mark { background: var(--wash-yellow); color: inherit; }
 #reader mark.current { background: var(--primary-light); color: var(--primary-ink); }
 
@@ -448,14 +468,17 @@ body.zen #editor .cm-content { flex: 0 1 80ch; max-width: 80ch; }
 #editor .cm-panel.cm-search [name="close"] { color: var(--muted); font-size: 16px; }
 
 @media (max-width: 620px) {
-  #state, #count { display: none; }
+  #state:disabled, #count { display: none; }
   /* In Read those two are all there is, and an empty island would be left behind. */
-  #status:not(:has(> :not(:empty, #state, #count))) { display: none; }
+  #status:not(:has(> :not(:empty, #state:disabled, #count))) { display: none; }
   #reader, #settings { padding-inline: 20px; }
   .row { flex-wrap: wrap; gap: 6px; padding-block: 6px; }
 }
 /* No room side by side: the status stands on the buttons. */
-@media (max-width: 520px) {
+@media (max-width: 560px) {
+  #review { right: 10px; }
+  #review .count { min-width: 0; }
+  #review [data-dir] { display: none; }
   #status { bottom: 56px; }
   #actions { right: 14px; }
 }

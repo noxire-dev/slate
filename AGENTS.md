@@ -54,14 +54,14 @@ agents write. It is meant for public release, so strangers install it. `PRODUCT.
 
 `site/` is the page for `slate.mirako.computer`: plain HTML, CSS and one script. Its hero runs slate's real front end on
 `BrowserStore`, which `bun run site` builds into `site/app/` (ignored by git). Look at it with `bun run site`, then
-`python -m http.server 4322 -d site`. Its claims come from the README, so change both. The screenshots (`read`, `tabs`,
+`bun scripts/site.ts`. Its claims come from the README, so change both. The screenshots (`read`, `tabs`,
 `vim`) are of made-up tabs. `vercel.json` holds the build settings. Deploying is public: ask the owner first.
 
 ## Checks
 
 Run from the repo root unless noted.
 
-- `bun test` prints `24 pass` and `0 fail` (as of 2026-12-27; the count grows).
+- `bun test` prints `26 pass` and `0 fail` (as of 2026-12-27; the count grows).
 - `bunx tsc --noEmit` prints nothing.
 - `cargo test` in `src-tauri/` ends `test result: ok. 16 passed; 0 failed`.
 - The real Windows exe, on made-up tabs. The bench identifier gives it its own data folder and single-instance lock:

@@ -7,6 +7,7 @@ A notepad for Windows, macOS and Linux with no network code, no account, no AI a
 - **Keeps everything.** Text is written to disk about 400 ms after you type it. Quitting never asks "save changes?", and every tab is back at the next launch, saved to a file or not. Closed one by mistake? Ctrl+Shift+T brings it back until you quit.
 - **Reads markdown.** Flip any tab to Read (Ctrl+E) for a rendered page with highlighted code, tables, task lists, a heading outline (Ctrl+Shift+O), find (Ctrl+F) and a copy button on code blocks. Links to other files open as tabs, and code cited as `src/session.ts:120` opens at that line. Web links open in your browser.
 - **Follows files that change.** When an agent rewrites a file you have open, the tab reloads on its own. If you had unsaved edits, they are kept, and saving asks before overwriting the newer file.
+- **Goes back to the last save.** Click "Edited" in the status bar, or run `:changes`, to see what differs from the file, and revert any single change. `:revert` drops them all. Ctrl+Z undoes either.
 - **Vim keys, built in and optional.** Turn them on in Settings or with `:vim`. Mappings and `:set` lines live in a vimrc (`:vimrc`). Yanks go to the system clipboard.
 - **A tab set per project, when you ask for one.** `slate -w` opens the tabs of the git repository you are in (or of that folder). Without `-w`, files open in whichever set is on screen. `:ws forget <name>` takes one off the switcher.
 - **One list of everything it can do.** Ctrl+Shift+P, or `:` with vim keys on.

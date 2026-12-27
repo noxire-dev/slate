@@ -89,6 +89,11 @@ Found on the way and fixed, each with a check in `session.test.ts` or `scripts/v
 - [ ] Linux: Wayland, KDE Wallet and the AppImage are untried.
 - [ ] macOS signing and notarisation need an Apple Developer account ($99 a year). Without it the first launch is blocked until allowed in System Settings, and updates may ask for the Keychain again.
 
+## Going back to the last save (2026-12-27)
+
+- [x] `:changes` (or a click on "Edited") marks what differs from the file, each change with a Revert button; `:revert` and `:e!` drop them all. Undo brings them back. Checked in `session.test.ts`, the browser build, and `scripts/verify.ts` on the real exe.
+- [ ] A note that was never saved to a file has no last save, so `:revert` says so. Undo is the way back there, and it does not survive a relaunch.
+
 ## Website (2026-12-27)
 
 - [x] The page is in `site/`, for `slate.mirako.computer`. The demo in its hero was tested in Chrome at 390, 820 and 1440 px: type, close, open, reload, and follow a cited file to its line.

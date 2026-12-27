@@ -6,7 +6,7 @@
 @font-face { font-family: Assistant; src: url(assistant-700.woff2) format("woff2"); font-weight: 700; font-display: swap; }
 :root {
   --ink: #1b1b1f; --paper: #fff; --night: #121212; --dim: #a9a9b6; --line: #34343e;
-  --violet: #6965db; --yellow: #ffd43b; --green: #69db7c; --blue: #74c0fc;
+  --violet: #6965db; --yellow: #ffd43b; --green: #69db7c; --blue: #74c0fc; --coral: #ff8787;
   --side: max(clamp(20px, 4.5vw, 80px), (100vw - 1560px) / 2);
   --hand: Excalifont, "Segoe Print", cursive;
   --mono: "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, monospace;
@@ -41,13 +41,29 @@ h1 { font-size: calc((100vw - 2 * var(--side) - 300px - 4vw) / 8.5); line-height
 .hero small { display: block; margin-top: 12px; font-size: 16px; }
 
 .demo { padding: 0 var(--side) clamp(56px, 7vw, 104px); }
-.demo-tools { display: flex; align-items: center; gap: 12px 18px; margin-bottom: 16px; }
-.demo-tools .button { flex: none; width: 150px; padding: 15px 0; text-align: center; }
-.demo-tools p { font-size: 19px; font-weight: 600; }
+.demo-tools { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; min-height: 56px; }
+.demo-tools .button { flex: none; width: 150px; padding: 15px 0; text-align: center; } .demo-tools #agent { width: 206px; }
+.demo-tools .button:disabled { background: none; box-shadow: inset 0 0 0 2px rgb(27 27 31 / .25); cursor: default; transform: none; }
+.demo-tools p { flex: 1; margin-left: 8px; font-size: 19px; line-height: 1.3; font-weight: 600; text-wrap: pretty; }
+.plain { flex: none; font: 600 17px/1 Assistant, sans-serif; color: inherit; background: none; border: 0; padding: 12px 0; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
 .stage { position: relative; height: clamp(460px, 68vh, 760px); }
 iframe, .stage noscript img { display: block; width: 100%; height: 100%; border: 0; border-radius: 12px; background: var(--paper); object-fit: cover; object-position: top; }
 iframe { box-shadow: 0 34px 60px -26px rgb(74 52 0 / .6), 0 0 0 1px rgb(74 52 0 / .16); transition: transform .45s var(--out), opacity .25s, visibility .45s; transform-origin: 50% 100%; }
-.demo[data-state=closed] iframe { transform: translateY(18%) scale(.3); opacity: 0; visibility: hidden; }
+.demo:not([data-state=open]) iframe { transform: translateY(18%) scale(.3); opacity: 0; visibility: hidden; }
+.demo.full .stage { position: fixed; inset: 0; z-index: 20; height: auto; } .demo.full iframe { border-radius: 0; transition: none; }
+html:has(.demo.full) { overflow: hidden; }
+
+dialog { width: min(480px, calc(100vw - 32px)); margin: auto; border: 0; border-radius: 14px; padding: 26px; background: var(--paper); color: var(--ink); box-shadow: 0 40px 80px -20px rgb(0 0 0 / .5); }
+dialog::backdrop { background: rgb(27 27 31 / .45); }
+dialog h3 { font: 400 32px/1 var(--hand); margin-bottom: 18px; }
+dialog p { font-size: 21px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.choices { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; } .choices .button { padding: 15px 22px; }
+.button.quiet { background: #eeeef3; color: var(--ink); } .button.quiet:hover { background: #dfdfe8; }
+.choices input[type=file] { position: absolute; opacity: 0; width: 1px; height: 1px; } .choices label:focus-within { outline: 3px solid var(--violet); outline-offset: 3px; }
+.files { display: grid; gap: 2px; max-height: 46vh; overflow-y: auto; margin-inline: -10px; }
+.files button { font: 600 18px/1.3 Assistant, sans-serif; color: inherit; text-align: left; background: none; border: 0; border-radius: 8px; padding: 11px 12px; cursor: pointer; overflow-wrap: anywhere; } .files button:hover { background: #e0dfff; } .files button:focus-visible { outline-offset: -3px; }
+.name { display: grid; gap: 8px; font-size: 17px; } .name input { font: 400 18px var(--mono); padding: 13px 14px; border: 2px solid var(--ink); border-radius: 10px; width: 100%; color: inherit; background: none; }
+
 .reopen { position: absolute; inset: 0; margin: auto; width: 220px; height: 190px; display: grid; justify-items: center; align-content: center; gap: 14px; border: 0; border-radius: 16px; background: none; color: var(--ink); font: 700 22px/1 Assistant, sans-serif; cursor: pointer; }
 .reopen[hidden] { display: none; }
 .reopen img { transition: transform .3s var(--out); } .reopen:hover img { transform: translateY(-6px); }
@@ -81,6 +97,9 @@ iframe { box-shadow: 0 34px 60px -26px rgb(74 52 0 / .6), 0 0 0 1px rgb(74 52 0 
 .paste code { background: var(--ink); color: var(--paper); padding: 18px 22px; border-radius: 10px; font-size: clamp(15px, 1.25vw, 19px); line-height: 1.5; overflow-wrap: anywhere; }
 .paste .button { width: 116px; padding-inline: 0; text-align: center; }
 .arrive img { border-radius: 12px 12px 0 0; }
+.undo { background: var(--coral); grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+.undo h2 { font-size: clamp(80px, 11vw, 196px); }
+.undo > img { width: calc(100% + min(var(--side), 80px) + 7vw); max-width: none; }
 .vim { background: var(--blue); grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
 .vim > img { width: calc(100% + min(var(--side), 80px) + 7vw); max-width: none; justify-self: end; }
 
@@ -102,17 +121,17 @@ pre { background: var(--yellow); color: var(--ink); border-radius: 12px; padding
 
 @media (max-width: 960px) {
   .bar nav a:first-child { display: none; }
-  .hero-words, .read, .vim, .queue .words, .points { grid-template-columns: minmax(0, 1fr); }
+  .hero-words, .read, .undo, .vim, .queue .words, .points { grid-template-columns: minmax(0, 1fr); }
   h1 { font-size: max(56px, 10.4vw); }
   .queue .lead { margin-top: 26px; }
   .vim .words { order: -1; }
-  .read > img { width: 175%; } .vim > img { width: 175%; justify-self: start; }
+  .read > img, .undo > img { width: 175%; } .vim > img { width: 175%; justify-self: start; }
   .arrive img { width: 190%; max-width: none; }
   .paste { grid-template-columns: minmax(0, 1fr); } .paste span { grid-column: 1; margin-bottom: 4px; } .paste .button { margin-top: 6px; }
 }
 @media (max-width: 640px) {
   .bar nav { gap: 20px; }
-  .demo { padding-inline: 10px; } .demo-tools { padding: 0 10px; align-items: flex-start; flex-direction: column; } .demo-tools p { min-height: 3em; }
+  .demo { padding-inline: 10px; } .demo-tools { padding: 0 10px; flex-wrap: wrap; } .demo-tools .button { flex: 1; } .demo-tools p { flex: 1 0 100%; order: 3; margin: 4px 0 0; min-height: 3.9em; } .plain { order: 4; margin-top: -12px; }
   .stage { height: 560px; }
   .without li { font-size: 12.2vw; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; }

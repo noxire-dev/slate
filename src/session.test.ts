@@ -339,3 +339,32 @@ test("file names that differ only in case are two files, except on Windows", asy
   expect((await session.open("/n/README.md")).id).not.toBe((await session.open("/n/readme.md")).id);
   expect((await session.open("C:\\N\\A.md")).id).toBe((await session.open("c:\\n\\a.md")).id);
 });
+
+test("going back to the last save takes the file as it is now, and leaves the tab clean", async () => {
+  const { store, state } = fakeStore({ "/a.md": "one\r\ntwo" });
+  const session = new Session(store);
+  await session.restore();
+  const tab = await session.open("/a.md");
+  Object.assign(tab, { text: "one\nmine", dirty: true });
+  state.files["/a.md"] = "one\ntwo\nthree"; // an agent rewrote it, with other line endings
+  expect(await session.refresh(tab.id)).toBe("conflict");
+
+  const saved = await session.lastSaved(tab.id);
+  expect(saved.text).toBe("one\ntwo\nthree");
+  expect([session.settle(tab.id, saved), tab.dirty, tab.conflict]).toEqual([false, true, true]); // still differs, so nothing is dropped
+  tab.text = saved.text;
+  expect([session.settle(tab.id, saved), tab.dirty, tab.conflict, tab.crlf]).toEqual([true, false, false, false]);
+  expect(await session.refresh(tab.id)).toBe("same");
+});
+
+test("a note, or a file that is gone, has no last save to go back to", async () => {
+  const { store, state } = fakeStore({ "/a.md": "v1" });
+  const session = new Session(store);
+  await session.restore();
+  session.active.text = "just a note";
+  await expect(session.lastSaved(session.activeId)).rejects.toThrow("never saved");
+  const tab = await session.open("/a.md");
+  delete state.files["/a.md"];
+  await expect(session.lastSaved(tab.id)).rejects.toThrow("a.md can't be read");
+  expect(tab.text).toBe("v1");
+});

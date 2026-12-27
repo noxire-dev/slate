@@ -43,7 +43,9 @@
   <div class="demo" id="demo" data-state="open">
     <div class="demo-tools">
       <button class="button light" id="toggle" type="button">Close slate</button>
-      <p id="says" role="status">This is slate itself, running in your browser. Type something, then close it.</p>
+      <button class="button light" id="agent" type="button">Let an agent write</button>
+      <p id="says" role="status">This is slate itself, and everything in it works. Type something, then close it.</p>
+      <button class="plain" id="again" type="button">Start over</button>
     </div>
     <div class="stage">
       <iframe id="app" title="slate, running in this page"></iframe>
@@ -52,6 +54,27 @@
     </div>
   </div>
 </section>
+
+<dialog id="ask" aria-labelledby="ask-says">
+  <form method="dialog">
+    <p id="ask-says"></p>
+    <div class="choices"><button class="button quiet" value="">No</button><button class="button" value="yes">Yes</button></div>
+  </form>
+</dialog>
+<dialog id="open-file" aria-labelledby="open-title">
+  <form method="dialog">
+    <h3 id="open-title">Open a file</h3>
+    <div class="files" id="files"></div>
+    <div class="choices"><button class="button quiet" value="">Cancel</button><label class="button">Your computer<input type="file" id="upload" multiple></label></div>
+  </form>
+</dialog>
+<dialog id="save-file" aria-labelledby="save-title">
+  <form method="dialog">
+    <h3 id="save-title">Save as</h3>
+    <label class="name">In this demo’s own folder<input type="text" id="save-name" autocomplete="off" spellcheck="false" required></label>
+    <div class="choices"><button class="button quiet" value="" formnovalidate>Cancel</button><button class="button" value="yes" id="save-yes">Save</button></div>
+  </form>
+</dialog>
 
 <section class="without">
   <h2>What it leaves out</h2>
@@ -91,6 +114,16 @@
     <div class="paste"><span>Put this in your CLAUDE.md</span><code id="line">After writing a plan, report or review file, run `slate add --read &lt;file&gt;`.</code><button class="button" id="copy" type="button">Copy</button></div>
     <img src="tabs.webp" width="2080" height="520" alt="slate's tabs. review.md has just arrived and carries a violet dot, while the note being written stays on screen." loading="lazy">
   </div>
+</section>
+
+<section class="field undo">
+  <div class="words">
+    <h2>Revert</h2>
+    <p class="lead">Changed your mind? Go back.</p>
+    <p>Click Edited to see what’s different from the last save. Put back one change, or all of them with <code>:revert</code>.</p>
+    <p>Reverted too much? Ctrl+Z.</p>
+  </div>
+  <img src="changes.webp" width="2080" height="1440" alt="session.ts with two changes marked: the old lines in red, the new ones in green, and a Revert button on each." loading="lazy">
 </section>
 
 <section class="field vim">
