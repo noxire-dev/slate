@@ -6,11 +6,11 @@
 
 web
 
-(A Tauri 2 desktop app for Windows 11. The interface is HTML/CSS in WebView2; there is no browser distribution.)
+(A Tauri 2 desktop app for Windows, macOS and Linux. The interface is HTML/CSS in the system's webview; there is no browser distribution.)
 
 ## Users
 
-Developers on Windows who work alongside AI coding agents. Two situations, confirmed by the owner:
+Developers who work alongside AI coding agents. Two situations, confirmed by the owner:
 
 - Quick scratch: pop the window open next to a terminal or IDE, jot or paste something, close it without deciding anything.
 - Reading agent output: markdown plans, reports and logs that agents wrote. Mostly reading, little typing.
@@ -44,7 +44,7 @@ Opened from the taskbar, "Open with", or `slate file.md` from a terminal. Often 
 - A command bar (`:` with Vim keys on, Ctrl+Shift+P or F1 otherwise) lists every command.
 - UTF-8 and BOM-marked UTF-16 files. CRLF files stay CRLF, and a file goes back in the encoding it came in.
 - File access is granted per file by the user (dialog, drop, command line, or a native prompt), enforced on the Rust side. The page cannot read or write a path the user never pointed at.
-- A vimrc (`:vimrc`), vim yank to the Windows clipboard, relative line numbers.
+- A vimrc (`:vimrc`), vim yank to the system clipboard, relative line numbers.
 - Read view has a copy button on code blocks, a heading outline (Ctrl+Shift+O) and find (Ctrl+F or `/`).
 - Vanilla TypeScript, one stylesheet, colours as CSS custom properties. No UI framework.
 - NSIS installer (per-user, file associations, exe on PATH). App icon is the violet card stack from `src-tauri/app-icon-violet.svg`.

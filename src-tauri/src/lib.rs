@@ -116,8 +116,15 @@ fn create_private_dir(dir: &std::path::Path) -> std::io::Result<()> {
 
 /// Returns the saved file, or None if there isn't one. A file that is there but can't be read (a
 /// locked keyring, mostly) is not "none": the user is asked to retry or quit, and it is left alone.
+///
+/// Raw bytes, because as a JSON string megabytes of notes are escaped here and parsed again there.
+/// No bytes at all means there is no file: the smallest state file is "{}", and an empty vimrc is no vimrc.
 #[tauri::command]
-fn load_state(app: AppHandle, name: String) -> Result<Option<String>, String> {
+fn load_state(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
+    Ok(tauri::ipc::Response::new(read_state(app, name)?.unwrap_or_default().into_bytes()))
+}
+
+fn read_state(app: AppHandle, name: String) -> Result<Option<String>, String> {
     let path = state_path(&app, &name)?;
     loop {
         let read = app.state::<StateStore>().0.lock().unwrap().read(&path, &name);
@@ -157,10 +164,18 @@ fn open_state(app: AppHandle, name: String) -> Result<(), String> {
     app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
+/// The text is the request's raw body and its name a header, for the same reason as above.
 #[tauri::command]
-fn save_state(app: AppHandle, name: String, json: String) -> Result<(), String> {
-    let path = state_path(&app, &name)?;
-    app.state::<StateStore>().0.lock().unwrap().write(&path, &name, &json)
+fn save_state(app: AppHandle, request: tauri::ipc::Request) -> Result<(), String> {
+    let name = request.headers().get("name").and_then(|name| name.to_str().ok()).ok_or("save_state: no name")?;
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => std::borrow::Cow::Borrowed(bytes),
+        // Where the webview blocks Tauri's fast channel, the slow one turns bytes into a list of numbers.
+        tauri::ipc::InvokeBody::Json(list) => std::borrow::Cow::Owned(serde_json::from_value(list.clone()).map_err(|e| e.to_string())?),
+    };
+    let text = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
+    let path = state_path(&app, name)?;
+    app.state::<StateStore>().0.lock().unwrap().write(&path, name, text)
 }
 
 #[derive(serde::Serialize)]

@@ -61,7 +61,7 @@ impl StateFiles {
             }
         };
         // vimrc is not JSON; keys is hand-edited, so a typo is reported by the page, not moved aside.
-        if !matches!(name, "vimrc" | "keys") && serde_json::from_str::<serde_json::Value>(&json).is_err() {
+        if !matches!(name, "vimrc" | "keys") && serde_json::from_str::<serde::de::IgnoredAny>(&json).is_err() {
             self.move_aside(path, "was damaged")?;
             return Ok(None);
         }

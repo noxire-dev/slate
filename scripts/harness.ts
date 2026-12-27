@@ -43,6 +43,7 @@ export async function start(args: string[] = []) {
     stdout: "ignore",
     stderr: "ignore",
   });
+  process.on("exit", () => app.kill()); // a failed check must not leave its window open
   while (!visible()) await Bun.sleep(1);
   const launch = performance.now() - started;
 
@@ -84,8 +85,9 @@ export async function start(args: string[] = []) {
     send,
     evaluate,
     async until(expression: string, what = expression) {
-      for (const end = Date.now() + 4000; Date.now() < end; await Bun.sleep(30)) if (await evaluate(expression)) return;
-      throw new Error(`waited 4 s for: ${what}`);
+      for (const end = Date.now() + 4000; Date.now() < end; await Bun.sleep(30)) if (await evaluate(`Boolean(${expression})`)) return;
+      const seen = await evaluate("[...document.querySelectorAll('[role=tab]')].map((t) => (t.ariaSelected === 'true' ? '>' : '') + t.className + ':' + t.textContent).join(' | ') + ' // ' + document.getElementById('where').textContent + ' // ' + document.querySelector('.cm-content').innerText.slice(0, 200)");
+      throw new Error(`waited 4 s for: ${what}\non screen: ${seen}`);
     },
     /** A key press as the browser sees one. `keys` is e.g. "ctrl+shift+t". */
     async press(keys: string) {

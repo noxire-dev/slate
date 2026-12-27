@@ -27,13 +27,13 @@ mkdirSync(join(files, "repo", "docs"), { recursive: true });
 mkdirSync(join(files, "repo", ".git"), { recursive: true });
 writeFileSync(at("one.md"), "# One\n\nfirst file\n");
 writeFileSync(at("two.ts"), "export const two = 2;\n");
-writeFileSync(at("gone.md"), "will be deleted\n");
+writeFileSync(at("lost.md"), "will be deleted\n");
 writeFileSync(join(files, "repo", "src", "app.ts"), Array.from({ length: 200 }, (_, i) => `// line ${i + 1}`).join("\n"));
 const plan = join(files, "repo", "docs", "PLAN.md");
 writeFileSync(plan, "# Plan\n\nThe bug is in `src/app.ts:120`, near the end.\n\n- [x] find it\n- [ ] fix it\n\n```ts\nconst broken = true; // here\n```\n\n| File | State |\n|---|---|\n| app.ts | broken |\n");
 let long = "# Long\n\n";
 for (let i = 0; i < 1500; i++) long += `## Part ${i}\n\nSome text about part ${i} that goes on for a while, as agents do when nobody stops them.\n\n`;
-seed({ active: "n1", tabs: [note("n1", "my note\nsecond line"), file("f1", "one.md"), file("f2", "two.ts"), file("f3", "gone.md"), note("n2", long)] });
+seed({ active: "n1", tabs: [note("n1", "my note\nsecond line"), file("f1", "one.md"), file("f2", "two.ts"), file("f3", "lost.md"), note("n2", long)] });
 
 let slate = await start();
 await slate.evaluate(click("one.md"));
@@ -60,10 +60,10 @@ let all = await everything();
 check("text typed during a tab switch survives a crash, once", all.split("TYPED").length === 2);
 check("no tab took another one's text", /<<my note>>[^<]*second line/.test(all) && /<<one.md>>[^<]*first file/.test(all) && /<<two.ts>>[^<]*const two/.test(all));
 
-rmSync(at("gone.md"));
-await slate.evaluate(click("gone.md"));
-await slate.until(`${status}.includes('gone.md')`, "a message about the missing file");
-check("a file deleted before it was looked at is reported, and the user stays where they were", await slate.evaluate(`!(${selected("gone.md")})`));
+rmSync(at("lost.md"));
+await slate.evaluate(click("lost.md"));
+await slate.until(`${status}.includes('lost.md')`, "a message about the missing file");
+check("a file deleted before it was looked at is reported, and the user stays where they were", await slate.evaluate(`!(${selected("lost.md")})`));
 
 await slate.evaluate(click("one.md"));
 await slate.until(selected("one.md"));
@@ -75,7 +75,6 @@ check("an open file follows a rewrite on disk", true);
 await slate.press("ctrl+n");
 await slate.type("closed by mistake");
 await Bun.sleep(600);
-await slate.evaluate(`${tab("closed by")}.querySelector('.close') !== null`);
 await slate.evaluate(click("one.md"));
 await slate.evaluate(click("two.ts"));
 await slate.until(selected("two.ts"));
@@ -122,12 +121,25 @@ await slate.until(`${selected("app.ts")} && document.getElementById('pos').textC
 check("src/app.ts:120 in a page opens the file at that line", true);
 await looks("code");
 
-await slate.press("ctrl+,");
+const firstLine = "document.querySelector('.cm-scroller').scrollTop";
+const scrolledTo = await slate.evaluate(firstLine);
+await slate.evaluate(click("two.ts"));
+await slate.until(selected("two.ts"));
+await slate.evaluate(click("app.ts"));
+await slate.until(selected("app.ts"));
+await Bun.sleep(150);
+check("a tab comes back scrolled to where it was", scrolledTo > 500 && Math.abs((await slate.evaluate(firstLine)) - scrolledTo) < 3);
+
 await slate.evaluate("document.getElementById('open-settings').click()");
 await slate.until("!document.getElementById('settings').hidden || (document.getElementById('open-settings').click(), false)");
 await slate.until("document.querySelectorAll('[name=fontFamily] option').length > 10", "the font list to fill");
 check("Settings lists the installed fonts", true);
 await looks("settings");
+await slate.evaluate("document.querySelector('[name=theme][value=light]').click()");
+await slate.evaluate(click("PLAN.md"));
+await slate.until("!document.getElementById('reader').hidden");
+await looks("light-read");
+await slate.evaluate("document.getElementById('open-settings').click()");
 await slate.evaluate("document.querySelector('[name=theme][value=dark]').click()");
 await slate.evaluate("document.getElementById('open-settings').click()");
 await slate.press("ctrl+n");
@@ -143,6 +155,8 @@ await slate.send("Emulation.setDeviceMetricsOverride", { width: 420, height: 400
 await slate.evaluate(click("app.ts"));
 await slate.until(selected("app.ts"));
 await looks("narrow");
+const apart = "(() => { const [a, b] = ['status', 'actions'].map((id) => document.getElementById(id).getBoundingClientRect()); return a.right <= b.left || a.bottom <= b.top; })()";
+check("nothing overlaps in the smallest window", await slate.evaluate(apart));
 await slate.send("Emulation.clearDeviceMetricsOverride");
 check("closing the window ends the process", await slate.quit());
 

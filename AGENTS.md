@@ -1,7 +1,7 @@
 # Working on slate
 
-slate is a notepad for Windows 11: a Tauri 2 app with a TypeScript/CodeMirror front end (`src/`) in WebView2 and a
-Rust side (`src-tauri/src/`). It keeps every tab without asking, renders markdown in a Read view, has optional vim
+slate is a notepad for Windows, macOS and Linux: a Tauri 2 app with a TypeScript/CodeMirror front end (`src/`) in the
+system webview (WebView2, WebKit) and a Rust side (`src-tauri/src/`). It keeps every tab without asking, renders markdown in a Read view, has optional vim
 keys, and has no network code. Its users are developers who work beside coding agents and read the markdown those
 agents write. It is meant for public release, so strangers install it. `PRODUCT.md` says who it is for,
 `DESIGN.md` how it looks, and `LOOSE-ENDS.md` what is fixed, open, and was checked on the real exe.
@@ -13,7 +13,10 @@ agents write. It is meant for public release, so strangers install it. `PRODUCT.
 - **Read**: the rendered markdown view of a tab (Ctrl+E). **scratch**: a note slate keeps, not a file on disk.
 - **grant**: permission to read or write a path (`src-tauri/src/grants.rs`). **set aside**: a state file that
   failed to load or decrypt, moved out of the way and named in the status bar.
-- **vault**: DPAPI encryption of unsaved text at rest (`src-tauri/src/vault.rs`).
+- **vault**: encryption of unsaved text at rest (`src-tauri/src/vault.rs`): DPAPI on Windows, elsewhere a key from the
+  Keychain or Secret Service (`keys.rs`). **held**: a state file that couldn't be read just now (locked keyring). It stays
+  where it is and nothing may write over it (`state.rs`).
+- **asleep**: a restored file tab nobody has looked at yet. Its `text` is empty and means nothing until `Session.wake`.
 
 ## Ways to hurt yourself
 
@@ -28,7 +31,9 @@ agents write. It is meant for public release, so strangers install it. `PRODUCT.
    page writes the grant list. Keep it that way.
 5. **No network.** Do not add a fetch, an update check, telemetry or a CDN font. The CSP in `tauri.conf.json`
    allows none, and the README promises none.
-6. Other agents may be working in this repo. Check `git status` before committing and commit only your own files.
+6. **The editor may not hold the active tab.** While a sleeping tab is read, the view still shows the previous one. Take
+   text through `sync()` / `shownTab()`, never by assuming `session.active`. Replaced a tab's text? `editor.drop(id)` first.
+7. Other agents may be working in this repo. Check `git status` before committing and commit only your own files.
 
 ## Hit every surface
 
@@ -36,6 +41,8 @@ agents write. It is meant for public release, so strangers install it. `PRODUCT.
   `:` bar and `keys.json`. Add it to `README.md` if users need to know.
 - A command-line flag: `HELP` and the parser in `src-tauri/src/lib.rs`, the `Launch` type in `src/store.ts`, and the
   README's agent table.
+- A shortcut: written with Ctrl everywhere. `src/platform.ts` maps it to Command on a Mac (`mod`) and shows it that way
+  (`keyLabel`). Check `mod(e)`, not `e.ctrlKey`.
 - A Rust command: `generate_handler!` in `lib.rs`, a method on the `Store` interface in `src/store.ts`, and the fake
   in `session.test.ts`. Window or plugin permissions go in `src-tauri/capabilities/default.json`.
 - A setting: `Settings` and `defaults` in `src/settings.ts`, the `settings-form` in `index.html`, and its wiring in
@@ -47,9 +54,14 @@ agents write. It is meant for public release, so strangers install it. `PRODUCT.
 
 Run from the repo root unless noted.
 
-- `bun test` prints `15 pass` and `0 fail` (as of 2026-11-20; the count grows).
+- `bun test` prints `24 pass` and `0 fail` (as of 2026-12-27; the count grows).
 - `bunx tsc --noEmit` prints nothing.
-- `cargo test` in `src-tauri/` ends `test result: ok. 8 passed; 0 failed`.
+- `cargo test` in `src-tauri/` ends `test result: ok. 15 passed; 0 failed`.
+- The real Windows exe, on made-up tabs. The bench identifier gives it its own data folder and single-instance lock:
+  `bunx tauri build --no-bundle --config scripts/bench.conf.json`, then `bun scripts/verify.ts <exe> [folder for
+  screenshots]` ends `all passed`, and `bun scripts/bench.ts <exe>` prints timings. Both need every slate window closed.
+  Set `CARGO_TARGET_DIR` for that build, or it replaces the normal `slate.exe`.
+- `.github/workflows/ci.yml` builds, tests and smoke-tests all three systems on every push. It is the only place macOS runs.
 - `bun run tauri build` builds the installer into `src-tauri/target/release/bundle/nsis/`. It is slow; run it only
   when the installer itself changed.
 - `Session` logic is tested through a fake `Store` (`fakeStore()` in `session.test.ts`). Never test against the real

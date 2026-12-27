@@ -241,8 +241,8 @@ button, input, select { font: inherit; color: inherit; }
 #reader:focus-visible { outline: none; }
 /* Reading text follows the text size setting, two pixels above the writing size as at the default. */
 #reader { font-size: calc(var(--size) + 2px); }
-.page > :first-child { margin-top: 0; }
-.page > :not(pre, table) { max-width: 600px; }
+#reader .page > :first-child { margin-top: 0; }
+#reader .page > :not(pre, table) { max-width: 600px; }
 /* Blocks off screen in a long page keep a guessed height until they are scrolled near. */
 .page.long > * { content-visibility: auto; contain-intrinsic-size: auto 60px; }
 
@@ -448,7 +448,12 @@ body.zen #editor .cm-content { flex: 0 1 80ch; max-width: 80ch; }
 #editor .cm-panel.cm-search [name="close"] { color: var(--muted); font-size: 16px; }
 
 @media (max-width: 620px) {
-  #state { display: none; }
+  #state, #count { display: none; }
   #reader, #settings { padding-inline: 20px; }
   .row { flex-wrap: wrap; gap: 6px; padding-block: 6px; }
+}
+/* No room side by side: the status stands on the buttons. */
+@media (max-width: 520px) {
+  #status { bottom: 56px; }
+  #actions { right: 14px; }
 }

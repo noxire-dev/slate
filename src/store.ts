@@ -75,8 +75,12 @@ export interface Store {
 }
 
 export class TauriStore implements Store {
-  load = (name: string) => invoke<string | null>("load_state", { name });
-  save = (name: string, json: string) => invoke<void>("save_state", { name, json });
+  // Bytes both ways: a tab set can be megabytes, and as JSON inside JSON it is escaped and parsed twice.
+  load = async (name: string) => {
+    const bytes = await invoke<ArrayBuffer>("load_state", { name });
+    return bytes.byteLength ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes) : null;
+  };
+  save = (name: string, json: string) => invoke<void>("save_state", new TextEncoder().encode(json), { headers: { name } });
   openState = (name: string) => invoke<void>("open_state", { name });
   takeSetAside = () => invoke<string[]>("take_set_aside");
   // Through Rust, not navigator.clipboard: WebView2 may ask, or refuse, before letting a page read it.
@@ -98,7 +102,10 @@ export class TauriStore implements Store {
   openExternal = (url: string) => void openUrl(url);
 
   onFiles(handler: (launch: Launch) => void) {
-    void listen<Launch>("open-files", (event) => handler(event.payload));
+    // What arrived while the page was still loading is waiting on the Rust side.
+    void listen<Launch>("open-files", (event) => handler(event.payload))
+      .then(() => invoke<Launch[]>("take_arrivals"))
+      .then((waiting) => waiting.forEach(handler));
     void getCurrentWebview().onDragDropEvent((event) => {
       if (event.payload.type === "drop") handler({ files: event.payload.paths, read: false, scratch: false, background: false });
     });

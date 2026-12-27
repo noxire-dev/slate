@@ -96,6 +96,7 @@ export class Editor {
   private states = new Map<string, EditorState>();
   /** The tab whose text is in the view. Not always the active one: that may still be on its way from disk. */
   shown = "";
+  private scrolled = new Map<string, StateEffect<unknown>>();
   private read: { doc: Text; text: string } | null = null;
   private language = new Compartment();
   private options = new Compartment();
@@ -108,12 +109,18 @@ export class Editor {
   }
 
   show(tab: Tab) {
-    if (this.states.has(this.shown)) this.states.set(this.shown, this.view.state);
+    if (this.states.has(this.shown)) {
+      this.states.set(this.shown, this.view.state);
+      this.scrolled.set(this.shown, this.view.scrollSnapshot());
+    }
     const known = this.states.get(tab.id);
     const state = known ?? this.newState(tab);
     this.states.set(tab.id, state);
     this.view.setState(state);
     this.shown = tab.id;
+    // Back to where this tab was scrolled. One from an earlier run only knows its cursor.
+    const place = this.scrolled.get(tab.id) ?? (tab.cursor ? EditorView.scrollIntoView(state.selection.main.head, { y: "center" }) : null);
+    if (place) this.view.dispatch({ effects: place });
     this.watchMode();
     if (!known) void this.setLanguage(tab);
   }
@@ -122,12 +129,14 @@ export class Editor {
   drop(id: string) {
     if (id === this.shown) this.shown = "";
     this.states.delete(id);
+    this.scrolled.delete(id);
     this.prose.delete(id);
   }
 
   /** Forgets every tab, for when a whole different tab set comes on screen. */
   clear() {
     this.states.clear();
+    this.scrolled.clear();
     this.shown = "";
   }
 
