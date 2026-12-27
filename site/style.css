@@ -55,7 +55,7 @@ html:has(.demo.full) { overflow: hidden; }
 
 dialog { width: min(480px, calc(100vw - 32px)); margin: auto; border: 0; border-radius: 14px; padding: 26px; background: var(--paper); color: var(--ink); box-shadow: 0 40px 80px -20px rgb(0 0 0 / .5); }
 dialog::backdrop { background: rgb(27 27 31 / .45); }
-dialog h3 { font: 400 32px/1 var(--hand); margin-bottom: 18px; }
+dialog h2 { font: 400 32px/1 var(--hand); letter-spacing: normal; margin-bottom: 18px; }
 dialog p { font-size: 21px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .choices { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; } .choices .button { padding: 15px 22px; }
 .button.quiet { background: #eeeef3; color: var(--ink); } .button.quiet:hover { background: #dfdfe8; }
