@@ -7,11 +7,13 @@
 
 use std::{
     collections::BTreeSet,
-    path::{Component, Path, PathBuf},
+    path::{Component, Path, PathBuf, MAIN_SEPARATOR},
 };
 
-/// A comparison key for a path: absolute, `.` and `..` resolved without touching the disk,
-/// backslashes, lowercase. None for anything relative or that climbs above its root.
+/// A comparison key for a path: absolute, `.` and `..` resolved without touching the disk. On
+/// Windows also backslashes and lowercase. Elsewhere case counts, or a grant for `notes.md` would
+/// cover a different file called `Notes.md`; on a Mac, where it is usually the same file, that only
+/// means one prompt more. None for anything relative or that climbs above its root.
 pub fn key(path: &str) -> Option<String> {
     let mut out = PathBuf::new();
     for part in Path::new(path).components() {
@@ -25,7 +27,8 @@ pub fn key(path: &str) -> Option<String> {
             other => out.push(other),
         }
     }
-    out.is_absolute().then(|| out.to_string_lossy().replace('/', "\\").to_lowercase())
+    let text = out.is_absolute().then(|| out.to_string_lossy().into_owned())?;
+    Some(if cfg!(windows) { text.replace('/', "\\").to_lowercase() } else { text })
 }
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
@@ -42,7 +45,7 @@ pub struct Grants {
 impl Grants {
     pub fn grant(&mut self, path: &str, repo: Option<&str>) {
         let Some(file) = key(path) else { return };
-        if let Some(dir) = file.rfind('\\').map(|at| file[..at].to_string()) {
+        if let Some(dir) = file.rfind(MAIN_SEPARATOR).map(|at| file[..at].to_string()) {
             self.dirs.insert(dir);
         }
         if let Some(repo) = repo.and_then(key) {
@@ -57,10 +60,10 @@ impl Grants {
 
     pub fn may_read(&self, path: &str) -> bool {
         let Some(file) = key(path) else { return false };
-        let dir = file.rfind('\\').map(|at| &file[..at]).unwrap_or("");
+        let dir = file.rfind(MAIN_SEPARATOR).map(|at| &file[..at]).unwrap_or("");
         self.files.contains(&file)
             || self.dirs.contains(dir)
-            || self.repos.iter().any(|repo| file.starts_with(&format!("{repo}\\")))
+            || self.repos.iter().any(|repo| file.starts_with(&format!("{repo}{MAIN_SEPARATOR}")))
     }
 }
 
@@ -87,5 +90,35 @@ mod tests {
         assert!(grants.may_read("C:\\repo\\src\\deep\\main.ts")); // anywhere in the repository
         assert!(!grants.may_read("C:\\repo-evil\\x.md")); // a name that merely starts the same
         assert!(!grants.may_read("C:\\repo\\..\\secrets.txt"));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::{key, Grants};
+
+    #[test]
+    fn a_grant_covers_the_file_its_siblings_and_its_repository_and_nothing_else() {
+        assert_eq!(key("/Repo/docs/../PLAN.md").as_deref(), Some("/Repo/PLAN.md"));
+        assert_eq!(key("/../../etc"), None); // climbing above the root is refused, not clamped
+        assert_eq!(key("notes.txt"), None);
+
+        let mut grants = Grants::default();
+        grants.grant("/home/me/notes.txt", None);
+        assert!(grants.may_read("/home/me/notes.txt") && grants.may_write("/home/me/notes.txt"));
+        assert!(!grants.may_write("/home/me/Notes.txt")); // another file, where case counts
+        assert!(!grants.may_read("/home/ME/notes.txt"));
+        assert!(!grants.may_write("/home/me\\notes.txt")); // a backslash is part of a name here
+        assert!(grants.may_read("/home/me/other.md")); // a sibling, for relative links
+        assert!(!grants.may_write("/home/me/other.md")); // reading a sibling never implies writing it
+        assert!(!grants.may_read("/home/me/.ssh/id_ed25519")); // not what lies beneath
+        assert!(!grants.may_read("/home/me/docs/../.ssh/id_ed25519"));
+        assert!(!grants.may_read("/home/other.md"));
+
+        grants.grant("/repo/docs/PLAN.md", Some("/repo"));
+        assert!(grants.may_read("/repo/src/deep/main.ts")); // anywhere in the repository
+        assert!(!grants.may_read("/Repo/src/deep/main.ts"));
+        assert!(!grants.may_read("/repo-evil/x.md")); // a name that merely starts the same
+        assert!(!grants.may_read("/repo/../secrets.txt"));
     }
 }
