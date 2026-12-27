@@ -1,0 +1,78 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            installers: src-tauri/target/release/bundle/nsis/*.exe
+          - os: macos-latest
+            installers: src-tauri/target/release/bundle/dmg/*.dmg
+          # 24.04 is the oldest Ubuntu whose first release has WebKitGTK 2.44, which light-dark() needs.
+          - os: ubuntu-24.04
+            installers: |
+              src-tauri/target/release/bundle/deb/*.deb
+              src-tauri/target/release/bundle/rpm/*.rpm
+              src-tauri/target/release/bundle/appimage/*.AppImage
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf file xdg-utils \
+            xvfb xauth dbus dbus-x11 openbox wmctrl xdotool imagemagick gnome-keyring fonts-dejavu-core
+
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: bun install --frozen-lockfile
+      - run: bun test
+      - run: bunx tsc --noEmit
+      # tauri's build script wants the page to exist.
+      - run: bun run build
+      - run: cargo test --locked
+        working-directory: src-tauri
+
+      - run: bun run tauri build
+
+      - name: Smoke test (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1280x900x24" bash .github/smoke-linux.sh src-tauri/target/release/slate smoke/shots
+      - name: Smoke test (macOS)
+        if: runner.os == 'macOS'
+        run: bash .github/smoke-macos.sh src-tauri/target/release/bundle/macos/slate.app smoke/shots
+
+      - uses: actions/upload-artifact@v7
+        if: always() && runner.os != 'Windows'
+        with:
+          name: screenshots-${{ matrix.os }}
+          path: smoke/shots
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        with:
+          name: slate-${{ matrix.os }}
+          path: ${{ matrix.installers }}
+          if-no-files-found: error
