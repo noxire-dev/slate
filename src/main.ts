@@ -115,7 +115,9 @@ $("reader").addEventListener("scroll", () => readingAt.set(session.activeId, $("
 function flip() {
   const tab = session.active;
   const face = $(settingsOpen ? "settings" : tab.reading ? "reader" : "editor");
+  if (face.id !== "editor") editor.leave();
   for (const each of faces) each.hidden = each !== face;
+  if (face.id === "editor") editor.arrive();
   if (face.id !== "reader") ((outline.hidden = true), (find.hidden = true));
   if (face.id === "reader") {
     clearMatches();

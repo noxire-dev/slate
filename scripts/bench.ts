@@ -1,11 +1,12 @@
 // Times the real Windows exe. See harness.ts for how to build one that can't reach your own tabs.
 //
-//   bun scripts/bench.ts [path to slate.exe] [--runs 3]
+//   bun scripts/bench.ts [path to slate.exe] [--runs 3] [--only "2 MB"]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { clean, files, seed, start } from "./harness";
 
 const runs = Number(process.argv[process.argv.indexOf("--runs") + 1]) || 3;
+const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1] : "";
 
 const line = "The agent wrote `src/session.ts` again, and **this** is what it says about [saving](a.md).\n";
 /** What agents write: headings, prose, a code block and a task list, over and over. */
@@ -67,6 +68,7 @@ const IN_PAGE = `(async () => {
 const median = (list: number[]) => [...list].sort((a, b) => a - b)[list.length >> 1];
 const table: Record<string, Record<string, number>> = {};
 for (const [name, count, length] of [["12 tabs, 4 KB", 12, 4e3], ["40 tabs, 100 KB", 40, 1e5], ["6 tabs, 2 MB", 6, 2e6]] as const) {
+  if (only && !name.includes(only)) continue;
   fill(count, length);
   await (await start()).quit(); // the first launch encrypts the tabs, which no later one does
   const seen: Record<string, number[]> = {};

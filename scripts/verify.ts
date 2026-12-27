@@ -128,7 +128,15 @@ await slate.until(selected("two.ts"));
 await slate.evaluate(click("app.ts"));
 await slate.until(selected("app.ts"));
 await Bun.sleep(150);
-check("a tab comes back scrolled to where it was", scrolledTo > 500 && Math.abs((await slate.evaluate(firstLine)) - scrolledTo) < 3);
+const inPlace = async () => scrolledTo > 500 && Math.abs((await slate.evaluate(firstLine)) - scrolledTo) < 3;
+check("a tab comes back scrolled to where it was", await inPlace());
+await slate.evaluate("document.getElementById('open-settings').click()");
+await slate.evaluate(click("PLAN.md"));
+await slate.until("!document.getElementById('reader').hidden");
+await slate.evaluate(click("app.ts"));
+await slate.until(selected("app.ts"));
+await Bun.sleep(150);
+check("and so does one that was left through Settings and Read", await inPlace());
 
 await slate.evaluate("document.getElementById('open-settings').click()");
 await slate.until("!document.getElementById('settings').hidden || (document.getElementById('open-settings').click(), false)");

@@ -35,12 +35,13 @@ Ticked items are fixed and were checked on the real exe on 2026-09-20: the sessi
 - [x] Column selection and multiple cursors (2026-10-02): Ctrl+click adds a cursor, Alt+drag selects a column, Ctrl+D takes the next occurrence. Typechecked only; not yet tried by hand.
 - [x] Zoom (Ctrl +/-/0 and Ctrl+wheel change the text size, for reading too), Ctrl+1-9 tab switching, a character count in the status island (selection length when there is one), spellcheck for notes and markdown with a Settings toggle. Typechecked only (2026-10-02): the browser automation broke and slate was open, so none of it has been run. Whether WebView2 draws the squiggles is unknown.
 - [x] Read view (2026-09-29): a Copy button on every code block (added after sanitising, so a <button> in the document is still stripped), an outline island (Ctrl+Shift+O, `:outline`, j/k to move, tracks the heading you are on), and find (Ctrl+F or `/`, n/N and Enter/Shift+Enter to step, matches marked in the page). Checked in the browser build; scroll-driven heading tracking was only checked with a synthetic scroll event because the automation tab was hidden.
-- [ ] Read view: `file.ts:123` links and `slate file:line` from the terminal, always-on-top.
+- [x] Read view: `src/file.ts:123` in backticks is a link that opens the file at that line, looked for beside the document and in every folder above it (2026-12-27). Checked on the real exe.
+- [ ] `slate file:line` from the terminal, always-on-top.
 - [x] README, LICENSE (MIT, owner's call: open source, sold on the Store, donations), privacy section in the README, and THIRD-PARTY-LICENSES.md with the full OFL text for Excalifont and Assistant. LICENSE and the third-party file ship inside the installer.
 - [ ] Donations: needs the owner's handle (GitHub Sponsors, Ko-fi) for a README link and `.github/FUNDING.yml`.
 - [ ] Microsoft Store: check whether an MSIX submission is signed by Microsoft, which would remove the need to buy a certificate for Store users. Unverified.
 - [x] File access is granted, not assumed (2026-10-02, `src-tauri/src/grants.rs`). Rust reads and writes only what the user picked in a dialog, dropped, named on the command line, or allowed in a native prompt; the pickers moved to the Rust side so the page cannot grant itself anything, and the grant list is a file the page has no command to write. Siblings of a granted file are readable (relative links), a git repository is readable throughout, writes need the exact file. Checked on the real exe: a pre-existing tab and a command-line file opened with no prompt, a sibling opened with no prompt, a nested file and `C:Windowswin.ini` both raised the prompt and were refused on "Don't allow".
-- [ ] `forced-colors` (high contrast) rules; a visible Open / Save control for people who do not read the key list.
+- [ ] `forced-colors` (high contrast) rules.
 
 ## The agent API (added 2026-09-20, checked on the real exe)
 
@@ -64,9 +65,29 @@ Open:
 - [x] Read-view find keeps matches from the previous document after a re-render. A re-render now clears them, or searches the new page if the box is open.
 - [x] A file that fails to decrypt is set aside silently; nothing on screen says so. The status bar now names the file and where it was kept (2026-11-17). Checked on the real exe.
 - [x] keys.json combos come from `e.key`, so `ctrl+shift+1` arrives as `ctrl+shift+!`; Alt combos can't be bound. Fixed 2026-11-16: digits and punctuation are named by key position, Alt binds, modifier order in the file doesn't matter. Checked with fake key events, not in the real window.
-- [ ] No visible Open or Save control (owner, 2026-11-16: undecided; Ctrl+O/Ctrl+S, `:w` and the palette's open/save aliases cover it for now). The palette matches command names, not their descriptions.
+- [x] No visible Open or Save control. Both now stand left of Write/Read, Save greyed out when there is nothing to save, and the palette also matches words in descriptions (2026-12-27). Checked on the real exe. The owner was undecided on 2026-11-16; taking them out again is two lines in `index.html`.
 - [x] Declining the read prompt for a file marks its tab unsaved until the next successful read. Only a file that is really gone counts as gone now; an ungranted or unstattable one doesn't (2026-11-17).
 - Suggested next builds: Opus says clickable `path:line` in Read view; Sol says a "recently closed" shelf. Both said cut the heading-font picker.
+
+## Speed (2026-12-27, real exe, median of 3, `scripts/bench.ts`)
+
+| | 12 tabs of 4 KB | 40 tabs of 100 KB | 6 tabs of 2 MB |
+|---|---|---|---|
+| Launch to window | 379 → 365 ms | 508 → 396 ms | 710 → 458 ms |
+| of that, slate's own part | 142 → 124 ms | 276 → 143 ms | 486 → 205 ms |
+| Open Read | 16 → 14 ms | 85 → 27 ms | 1538 → 116 ms |
+| Come back to a Read tab | 6 → 5 ms | 75 → 10 ms | 1371 → 91 ms |
+
+What did it: the font list is only asked for by Settings; only the tab on screen is read at launch; a rendered page is kept and built from the top; blocks off screen in long pages have no layout; state files cross as bytes; DPAPI locks a key instead of megabytes. Typing was already about 1 ms.
+
+Found on the way and fixed, each with a check in `session.test.ts` or `scripts/verify.ts`: text typed while a file was opening could miss the saved session until its tab was looked at again; a file rewritten within a second of switching to its tab never reloaded; the editor lost its scroll position on every tab switch.
+
+## macOS and Linux (2026-12-27)
+
+- [x] Both build, pass every test, and are smoke-tested in CI on each push (`.github/`). Unsaved text is sealed with a key from the Keychain or Secret Service. A locked keyring asks to retry and never costs a tab.
+- [ ] Nobody has used slate on a Mac by hand yet: Cmd shortcuts, the traffic lights' place in the title row, Dock Quit while typing.
+- [ ] Linux: Wayland, KDE Wallet and the AppImage are untried.
+- [ ] macOS signing and notarisation need an Apple Developer account ($99 a year). Without it the first launch is blocked until allowed in System Settings, and updates may ask for the Keychain again.
 
 ## Costly
 
@@ -74,7 +95,8 @@ Open:
 - [ ] Code signing. Unsigned, SmartScreen warns and Smart App Control blocks outright. Needs a certificate (Azure Trusted Signing is the cheap route) plus `bundle.windows.signCommand`.
 - [ ] Updater plugin, winget / Scoop manifests. Both need a public release URL first.
 - [ ] Images in Read view (needs the asset protocol with a scoped allowlist). Mermaid.
-- [ ] Large files: one JSON holding every unsaved buffer, rewritten on each edit. At minimum refuse or warn above a size.
+- [ ] Large files: one JSON still holds every unsaved buffer and is rewritten on each edit. Cheaper since 2026-12-27 (see Speed), but a file per buffer is the real fix.
+- [ ] Any launch takes about 240 ms in WebView2 before slate's page starts. Only a slate that stays running after its window closes would beat that. Owner's call: it costs memory all day.
 - [ ] Switching tabs wipes vim marks, dot-repeat and `gv` (the editor state swap rebuilds the vim plugin). Undo history does not survive a relaunch.
 - [ ] Side-by-side live preview. Localisation. Screen-reader audit. The custom title bar loses Windows 11 snap layouts.
 

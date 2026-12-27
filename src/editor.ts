@@ -97,6 +97,8 @@ export class Editor {
   /** The tab whose text is in the view. Not always the active one: that may still be on its way from disk. */
   shown = "";
   private scrolled = new Map<string, StateEffect<unknown>>();
+  /** The view was hidden or given another tab, and hasn't been scrolled to its place since. */
+  private away = true;
   private read: { doc: Text; text: string } | null = null;
   private language = new Compartment();
   private options = new Compartment();
@@ -109,20 +111,30 @@ export class Editor {
   }
 
   show(tab: Tab) {
-    if (this.states.has(this.shown)) {
-      this.states.set(this.shown, this.view.state);
-      this.scrolled.set(this.shown, this.view.scrollSnapshot());
-    }
+    if (this.states.has(this.shown)) this.states.set(this.shown, this.view.state);
+    this.leave();
     const known = this.states.get(tab.id);
     const state = known ?? this.newState(tab);
     this.states.set(tab.id, state);
     this.view.setState(state);
     this.shown = tab.id;
-    // Back to where this tab was scrolled. One from an earlier run only knows its cursor.
-    const place = this.scrolled.get(tab.id) ?? (tab.cursor ? EditorView.scrollIntoView(state.selection.main.head, { y: "center" }) : null);
-    if (place) this.view.dispatch({ effects: place });
     this.watchMode();
     if (!known) void this.setLanguage(tab);
+  }
+
+  /** Notes where the tab is scrolled, before the view is hidden or shows another. A hidden view has no answer. */
+  leave() {
+    if (this.view.dom.offsetParent && !this.away && this.states.has(this.shown)) this.scrolled.set(this.shown, this.view.scrollSnapshot());
+    this.away = true;
+  }
+
+  /** Back to where the tab was, once the view can be seen. A tab from an earlier run only knows its cursor. */
+  arrive() {
+    if (!this.away) return;
+    this.away = false;
+    const { head } = this.view.state.selection.main;
+    const place = this.scrolled.get(this.shown) ?? (head ? EditorView.scrollIntoView(head, { y: "center" }) : null);
+    if (place) this.view.dispatch({ effects: place });
   }
 
   /** Forgets a tab whose text was replaced or closed. What the view still holds is no longer that tab's. */
