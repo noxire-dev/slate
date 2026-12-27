@@ -98,8 +98,12 @@ Found on the way and fixed, each with a check in `session.test.ts` or `scripts/v
 
 - [x] The page is in `site/`, for `slate.mirako.computer`. The demo in its hero was tested in Chrome at 390, 820 and 1440 px: type, close, open, reload, and follow a cited file to its line.
 - [ ] Not deployed: it needs a Vercel project for this repo with that domain. `mirako.computer/slate` is a short page on the studio site, made separately.
-- [ ] "Get slate" on the page says to build it, because there is no release. Change it with the first one.
+- [x] "Get slate" on the page links to the latest release. Do not deploy the page before there is one.
 - [x] Read in a window under 620 px left an empty status island at the bottom left. Seen fixed in the browser build.
+
+## Releases (2026-12-27)
+
+- [ ] A tag `v<version>` publishes all installers and their checksums (`ci.yml`). The Mac app is now one download for both chips, with an ad-hoc signature. Written, not yet run: the Mac part runs on the next push, the publishing on the first tag.
 
 ## Costly
 

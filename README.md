@@ -16,11 +16,13 @@ On a Mac, read Ctrl as Command.
 
 ## Install
 
+Download it from the [latest release](https://github.com/noxire-dev/slate/releases/latest).
+
 **Windows.** Run `slate_x.y.z_x64-setup.exe`. It installs for your user only and needs no administrator rights. It adds a Start menu entry, puts `slate` on your PATH, and offers itself for `.md`, `.txt` and a few other text files. Uninstalling takes all of that back out.
 
 The installer is not code-signed yet, so Windows SmartScreen will warn. Choose "More info", then "Run anyway".
 
-**macOS** 14.5 or later. Open the `.dmg` and drag slate to Applications. It is not signed or notarised yet, so macOS blocks the first launch: allow it under System Settings, Privacy & Security. To use `slate` in a terminal, link it once:
+**macOS** 14.5 or later. Open the `.dmg` and drag slate to Applications. It runs on Apple silicon and Intel. Apple has not notarised it yet, so macOS blocks the first launch: allow it under System Settings, Privacy & Security. To use `slate` in a terminal, link it once:
 
 ```
 sudo ln -s /Applications/slate.app/Contents/MacOS/slate /usr/local/bin/slate

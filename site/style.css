@@ -110,7 +110,8 @@ th, td { text-align: left; padding: 17px 24px 17px 0; border-bottom: 1px solid v
 tbody th, thead td { width: 26%; font-weight: 400; color: var(--dim); } thead th { font-size: 23px; font-weight: 700; }
 tbody td:nth-child(3) { color: var(--dim); } tbody td:nth-child(2) { font-weight: 700; }
 .get .lead { max-width: 24em; margin-bottom: 36px; }
-pre { background: var(--yellow); color: var(--ink); border-radius: 12px; padding: clamp(22px, 2.6vw, 40px); margin-bottom: clamp(36px, 4.4vw, 64px); overflow-x: auto; font-size: clamp(17px, 1.9vw, 29px); line-height: 1.55; }
+.get .button { background: var(--yellow); color: var(--ink); font-size: clamp(21px, 1.9vw, 27px); padding: 24px 36px; margin-bottom: clamp(44px, 5vw, 72px); } .get .button:hover { background: #fff; }
+.get .source { margin-top: 44px; color: #c9c9d2; }
 .get .points p { color: #c9c9d2; } .get .points b { color: #ededf2; }
 
 .end { padding: clamp(96px, 13vw, 210px) var(--side) 32px; }
@@ -134,7 +135,6 @@ pre { background: var(--yellow); color: var(--ink); border-radius: 12px; padding
   .demo { padding-inline: 10px; } .demo-tools { padding: 0 10px; flex-wrap: wrap; } .demo-tools .button { flex: 1; } .demo-tools p { flex: 1 0 100%; order: 3; margin: 4px 0 0; min-height: 3.9em; } .plain { order: 4; margin-top: -12px; }
   .stage { height: 560px; }
   .without li { font-size: 12.2vw; }
-  pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   thead { position: absolute; clip-path: inset(50%); }
   table, tbody, tr, tbody th, tbody td { display: block; width: auto; border: 0; padding: 0; }
   tr { border-top: 1px solid var(--line); padding: 16px 0; }

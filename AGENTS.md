@@ -70,6 +70,8 @@ Run from the repo root unless noted.
   show a test window for up to a minute.
   Set `CARGO_TARGET_DIR` for that build, or it replaces the normal `slate.exe`.
 - `.github/workflows/ci.yml` builds, tests and smoke-tests all three systems on every push. It is the only place macOS runs.
+- A pushed tag `v<version>` makes the same workflow publish a GitHub release with every installer. The version lives only in
+  `src-tauri/Cargo.toml` (run `cargo check` after, for `Cargo.lock`), and the tag has to match it. Tagging is public: ask first.
 - `bun run tauri build` builds the installer into `src-tauri/target/release/bundle/nsis/`. It is slow; run it only
   when the installer itself changed.
 - `Session` logic is tested through a fake `Store` (`fakeStore()` in `session.test.ts`). Never test against the real
