@@ -1,0 +1,83 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": [
+      "deb",
+      "rpm",
+      "appimage"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "md",
+          "markdown",
+          "mdx"
+        ],
+        "name": "Markdown",
+        "description": "Markdown document",
+        "mimeType": "text/markdown",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "txt",
+          "ini",
+          "cfg",
+          "env"
+        ],
+        "name": "Text",
+        "description": "Text file",
+        "mimeType": "text/plain",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "log"
+        ],
+        "name": "Text",
+        "description": "Text file",
+        "mimeType": "text/x-log",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "json"
+        ],
+        "name": "Text",
+        "description": "Text file",
+        "mimeType": "application/json",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "toml"
+        ],
+        "name": "Text",
+        "description": "Text file",
+        "mimeType": "application/toml",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "yaml",
+          "yml"
+        ],
+        "name": "Text",
+        "description": "Text file",
+        "mimeType": "application/yaml",
+        "role": "Editor"
+      }
+    ],
+    "linux": {
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0 (>= 2.44)"
+        ],
+        "desktopTemplate": "./slate.desktop"
+      },
+      "rpm": {
+        "desktopTemplate": "./slate.desktop"
+      }
+    }
+  }
+}

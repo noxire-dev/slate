@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "slate",
+        "width": 960,
+        "height": 680,
+        "minWidth": 420,
+        "minHeight": 260,
+        "decorations": true,
+        "shadow": true,
+        "visible": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
+      }
+    ]
+  },
+  "bundle": {
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "category": "Productivity",
+    "macOS": {
+      "minimumSystemVersion": "14.5"
+    }
+  }
+}
