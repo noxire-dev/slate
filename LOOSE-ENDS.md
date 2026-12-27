@@ -89,6 +89,11 @@ Found on the way and fixed, each with a check in `session.test.ts` or `scripts/v
 - [ ] Linux: Wayland, KDE Wallet and the AppImage are untried.
 - [ ] macOS signing and notarisation need an Apple Developer account ($99 a year). Without it the first launch is blocked until allowed in System Settings, and updates may ask for the Keychain again.
 
+## Website (2026-12-27)
+
+- [x] slate has a page at `mirako.computer/slate` (repo `mirako-website`, `slate.html`). Its screenshots come from the browser build with made-up tabs. Update its "Get it" section when there is a release.
+- [x] Read in a window under 620 px left an empty status island at the bottom left. Seen fixed in the browser build.
+
 ## Costly
 
 - [x] Installer (2026-09-26): `bun run tauri build` makes `src-tauri/target/release/bundle/nsis/slate_0.1.0_x64-setup.exe`, 2.1 MB, per-user, no admin, WebView2 bootstrapped, Start menu entry, uninstall entry, file associations for .md/.markdown/.mdx and .txt/.log/.json/.toml/.yaml/.yml/.ini/.cfg/.env, install dir on the user PATH. The PATH edit is done by the exe (`slate --path-add` / `--path-remove`, tested with a >1024-char PATH) because NSIS strings cap at 1024 and this machine's user PATH is 1981.

@@ -449,6 +449,8 @@ body.zen #editor .cm-content { flex: 0 1 80ch; max-width: 80ch; }
 
 @media (max-width: 620px) {
   #state, #count { display: none; }
+  /* In Read those two are all there is, and an empty island would be left behind. */
+  #status:not(:has(> :not(:empty, #state, #count))) { display: none; }
   #reader, #settings { padding-inline: 20px; }
   .row { flex-wrap: wrap; gap: 6px; padding-block: 6px; }
 }
