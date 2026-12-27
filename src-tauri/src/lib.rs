@@ -1,9 +1,17 @@
 mod grants;
+#[cfg(any(not(windows), test))]
+mod keys;
+#[cfg(target_os = "macos")]
+mod macos;
+mod state;
 mod vault;
 
 use std::{fs, path::PathBuf, sync::Mutex};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+/// slate's own files. See state.rs.
+struct StateStore(Mutex<state::StateFiles>);
 
 /// The files the user has let slate touch. See grants.rs for why.
 struct GrantStore(Mutex<grants::Grants>);
@@ -85,7 +93,7 @@ fn state_path(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
         return Err(format!("unknown state file: {name}"));
     }
     let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    create_private_dir(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(if name == "vimrc" { "vimrc".to_string() } else { format!("{name}.json") });
     if !path.exists() {
         if let Ok(roaming) = app.path().app_data_dir() {
@@ -98,67 +106,50 @@ fn state_path(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Returns the saved file, or None if there isn't one. A file that no longer parses is moved
-/// aside rather than overwritten, so the next save can't destroy it.
+/// For this user only. Windows profiles already are.
+fn create_private_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.recursive(true).create(dir)
+}
+
+/// Returns the saved file, or None if there isn't one. A file that is there but can't be read (a
+/// locked keyring, mostly) is not "none": the user is asked to retry or quit, and it is left alone.
 #[tauri::command]
 fn load_state(app: AppHandle, name: String) -> Result<Option<String>, String> {
     let path = state_path(&app, &name)?;
-    let Ok(bytes) = fs::read(&path) else {
-        return Ok(None);
-    };
-    // A file sealed under another Windows account, or damaged, is kept aside, not overwritten.
-    let Ok((json, sealed)) = vault::open(&bytes) else {
-        set_aside(&path, "couldn't be decrypted: saved under another Windows account, or damaged");
-        return Ok(None);
-    };
-    // vimrc is not JSON; keys is hand-edited, so a typo is reported by the page, not moved aside.
-    if !matches!(name.as_str(), "vimrc" | "keys") && serde_json::from_str::<serde_json::Value>(&json).is_err() {
-        set_aside(&path, "was damaged");
-        return Ok(None);
+    loop {
+        let read = app.state::<StateStore>().0.lock().unwrap().read(&path, &name);
+        let Err(why) = read else { return read };
+        let mut ask = app
+            .dialog()
+            .message(format!("slate can't open its saved tabs or settings: {why}.\n\nNothing was lost or changed. Put that right, then retry."))
+            .title("slate")
+            .kind(MessageDialogKind::Error)
+            .buttons(MessageDialogButtons::OkCancelCustom("Retry".into(), "Quit".into()));
+        let window = app.get_webview_window("main");
+        // The window may still be hidden, and a dialog attached to a hidden window is hidden too.
+        if let Some(window) = window.as_ref().filter(|w| w.is_visible().unwrap_or(false)) {
+            ask = ask.parent(window);
+        }
+        if ask.blocking_show() {
+            continue;
+        }
+        // Through the window, so what is open in another tab set is written first.
+        if window.is_none_or(|w| w.close().is_err()) {
+            app.exit(0);
+        }
+        return Err(why);
     }
-    // Tabs saved before encryption get sealed the first time they are read.
-    if holds_tabs(&name) && !sealed {
-        let _ = write_state(&path, &name, &json);
-    }
-    Ok(Some(json))
-}
-
-/// Moves an unreadable state file to `<name>.corrupt-<unix nanos>.json`, so a second one can't
-/// replace the first.
-/// What was set aside since the page last asked, for it to put on screen.
-static SET_ASIDE: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-fn set_aside(path: &std::path::Path, why: &str) {
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-    let aside = path.with_extension(format!("corrupt-{nanos}.json"));
-    let name = |p: &std::path::Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let note = match fs::rename(path, &aside) {
-        Ok(()) => format!("{} {why}. It was kept as {} and slate started it fresh.", name(path), name(&aside)),
-        Err(e) => format!("{} {why}, and couldn't be moved aside ({e}).", name(path)),
-    };
-    SET_ASIDE.lock().unwrap().push(note);
 }
 
 #[tauri::command]
-fn take_set_aside() -> Vec<String> {
-    std::mem::take(&mut *SET_ASIDE.lock().unwrap())
+fn take_set_aside(app: AppHandle) -> Vec<String> {
+    app.state::<StateStore>().0.lock().unwrap().take_set_aside()
 }
 
-/// The tab sets hold unsaved text, which can be anything the user pasted. Those are encrypted;
-/// settings, keys and vimrc stay plain so they can be edited by hand.
-fn holds_tabs(name: &str) -> bool {
-    name == "session" || name.starts_with("ws-")
-}
-
-/// Write-then-rename, so a crash mid-write leaves the previous file intact.
-fn write_state(path: &std::path::Path, name: &str, json: &str) -> Result<(), String> {
-    let bytes = if holds_tabs(name) { vault::seal(json)? } else { json.as_bytes().to_vec() };
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, path).map_err(|e| e.to_string())
-}
-
-/// Opens one of slate's own files in whatever Windows opens it with.
+/// Opens one of slate's own files in whatever the system opens it with.
 #[tauri::command]
 fn open_state(app: AppHandle, name: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
@@ -168,7 +159,8 @@ fn open_state(app: AppHandle, name: String) -> Result<(), String> {
 
 #[tauri::command]
 fn save_state(app: AppHandle, name: String, json: String) -> Result<(), String> {
-    write_state(&state_path(&app, &name)?, &name, &json)
+    let path = state_path(&app, &name)?;
+    app.state::<StateStore>().0.lock().unwrap().write(&path, &name, &json)
 }
 
 #[derive(serde::Serialize)]
@@ -207,7 +199,7 @@ fn encode(text: &str, encoding: &str) -> Vec<u8> {
 }
 
 fn file_name(path: &str) -> &str {
-    path.rsplit(['\\', '/']).next().unwrap_or(path)
+    path.rsplit(std::path::is_separator).next().unwrap_or(path)
 }
 
 // (async) keeps these off the main thread, so `allow` can block on its dialog.
@@ -227,11 +219,11 @@ fn write_file(app: AppHandle, path: String, text: String, encoding: String) -> R
 }
 
 /// Cheap to ask every second: changes whenever the file is rewritten. None if it is gone.
-#[tauri::command]
-fn file_stamp(grants: State<GrantStore>, path: String) -> Option<String> {
+#[tauri::command(async)]
+fn file_stamp(app: AppHandle, path: String) -> Option<String> {
     // None means the file is gone, and the page keeps the tab's text as the only copy. A file
     // slate may not read, or can't stat, is not gone: it gets a stamp that never changes.
-    if !grants.0.lock().unwrap().may_read(&path) {
+    if !app.state::<GrantStore>().0.lock().unwrap().may_read(&path) {
         return Some("not granted".into()); // polled every second: never worth a prompt
     }
     let meta = match fs::metadata(&path) {
@@ -250,29 +242,38 @@ struct FontFamily {
 }
 
 /// Every font family installed on the machine, by the same names the webview resolves in CSS.
-#[tauri::command]
+#[tauri::command(async)]
 fn list_fonts() -> Vec<FontFamily> {
-    #[cfg(windows)]
-    {
-        use dwrote::{FontCollection, FontStretch, FontStyle, FontWeight};
-        let mut fonts: Vec<FontFamily> = FontCollection::system()
-            .families_iter()
-            .filter_map(|family| {
-                let name = family.family_name().ok()?;
-                let mono = family
-                    .first_matching_font(FontWeight::Regular, FontStretch::Normal, FontStyle::Normal)
-                    .ok()
-                    .and_then(|font| font.is_monospace())
-                    .unwrap_or(false);
-                Some(FontFamily { name, mono })
-            })
-            .collect();
-        fonts.sort_by_key(|font| font.name.to_lowercase());
-        fonts.dedup_by(|a, b| a.name == b.name);
-        fonts
-    }
-    #[cfg(not(windows))]
-    Vec::new()
+    let mut fonts = installed_fonts();
+    fonts.retain(|font| !font.name.starts_with('.')); // macOS keeps its private faces under a dot
+    fonts.sort_by_cached_key(|font| (font.name.to_lowercase(), !font.mono));
+    fonts.dedup_by(|a, b| a.name == b.name);
+    fonts
+}
+
+#[cfg(windows)]
+fn installed_fonts() -> Vec<FontFamily> {
+    use dwrote::{FontCollection, FontStretch, FontStyle, FontWeight};
+    FontCollection::system()
+        .families_iter()
+        .filter_map(|family| {
+            let name = family.family_name().ok()?;
+            let mono = family
+                .first_matching_font(FontWeight::Regular, FontStretch::Normal, FontStyle::Normal)
+                .ok()
+                .and_then(|font| font.is_monospace())
+                .unwrap_or(false);
+            Some(FontFamily { name, mono })
+        })
+        .collect()
+}
+
+#[cfg(not(windows))]
+fn installed_fonts() -> Vec<FontFamily> {
+    let mut db = fontdb::Database::new();
+    db.load_system_fonts();
+    // The first family name is the English one where there are several.
+    db.faces().filter_map(|face| Some(FontFamily { name: face.families.first()?.0.clone(), mono: face.monospaced })).collect()
 }
 
 /// The command line is slate's whole API for agents and scripts. `slate -h` prints this.
@@ -324,7 +325,10 @@ fn parse_launch(args: &[String], cwd: &str) -> Result<Launch, (i32, String)> {
             "-r" | "--read" => launch.read = true,
             "-s" | "--scratch" => launch.scratch = true,
             "-w" | "--workspace" => workspace = true,
-            "-h" | "--help" | "/?" => return Err((0, HELP.into())),
+            "-h" | "--help" => return Err((0, HELP.into())),
+            "/?" if cfg!(windows) => return Err((0, HELP.into())),
+            // What Finder used to add on a first launch; it means nothing to slate.
+            psn if cfg!(target_os = "macos") && psn.starts_with("-psn_") => {}
             "-V" | "--version" => return Err((0, format!("slate {}
 ", env!("CARGO_PKG_VERSION")))),
             flag if flag.starts_with('-') => return Err((2, format!("slate: unknown option {flag}
@@ -334,7 +338,10 @@ fn parse_launch(args: &[String], cwd: &str) -> Result<Launch, (i32, String)> {
         }
     }
     if workspace {
-        launch.workspace = Some(workspace_for(cwd, &launch.files).unwrap_or_else(|| cwd.trim_end_matches(['\\', '/']).to_string()));
+        launch.workspace = Some(workspace_for(cwd, &launch.files).unwrap_or_else(|| {
+            let folder = cwd.trim_end_matches(std::path::is_separator);
+            if folder.is_empty() { cwd } else { folder }.to_string()
+        }));
     }
     Ok(launch)
 }
@@ -350,18 +357,82 @@ fn print_and_exit((code, text): (i32, String)) -> ! {
     std::process::exit(code)
 }
 
+/// Lossy, since std::env::args panics on a file name that isn't UTF-8, which Unix allows.
+fn args() -> Vec<String> {
+    std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect()
+}
+
 fn this_launch() -> Launch {
-    let args: Vec<String> = std::env::args().collect();
-    parse_launch(&args, &std::env::current_dir().unwrap_or_default().to_string_lossy()).unwrap_or_default()
+    parse_launch(&args(), &std::env::current_dir().unwrap_or_default().to_string_lossy()).unwrap_or_default()
+}
+
+/// Files handed over by a second launch or by Finder. Until the page has said it is listening, they
+/// are kept here too, because an event sent to a page that is still loading is lost.
+#[derive(Default)]
+struct Arrivals {
+    listening: bool,
+    waiting: Vec<Launch>,
+}
+
+impl Arrivals {
+    fn add(&mut self, launch: &Launch) {
+        if !self.listening {
+            self.waiting.push(launch.clone());
+        }
+    }
+
+    /// A Mac starts slate without arguments and then says which file was double-clicked, so a plain
+    /// start takes on the first files that arrived to be looked at.
+    fn first(&mut self, own: Launch) -> Launch {
+        match self.waiting.iter().position(|next| !next.background) {
+            Some(at) if own == Launch::default() => self.waiting.remove(at),
+            _ => own,
+        }
+    }
+
+    fn take(&mut self) -> Vec<Launch> {
+        self.listening = true;
+        std::mem::take(&mut self.waiting)
+    }
+}
+
+type ArrivalQueue = Mutex<Arrivals>;
+
+/// Files someone wants open in the slate that is already running.
+fn arrive(app: &AppHandle, launch: Launch) {
+    // Finder can call before setup has loaded the grant list; setup grants those itself.
+    if app.try_state::<GrantStore>().is_some() {
+        for file in &launch.files {
+            grant(app, file);
+        }
+    }
+    app.state::<ArrivalQueue>().lock().unwrap().add(&launch);
+    let _ = app.emit("open-files", &launch);
+    if let Some(window) = app.get_webview_window("main") {
+        if launch.background {
+            // `slate add` must not pull you out of what you're doing. Flash the taskbar instead.
+            let _ = window.request_user_attention(Some(tauri::UserAttentionType::Informational));
+        } else {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+    }
 }
 
 #[tauri::command]
 fn launch(app: AppHandle) -> Launch {
-    let launch = this_launch();
-    for file in &launch.files {
+    let own = this_launch();
+    for file in &own.files {
         grant(&app, file); // named on the command line, by the user or their agent
     }
-    launch
+    app.state::<ArrivalQueue>().lock().unwrap().first(own)
+}
+
+/// What arrived while the page was loading. The page asks once, after it started listening for
+/// "open-files"; from then on arrivals only come as that event.
+#[tauri::command]
+fn take_arrivals(app: AppHandle) -> Vec<Launch> {
+    app.state::<ArrivalQueue>().lock().unwrap().take()
 }
 
 /// The open and save dialogs run here, not in the page, so that what the user picks is a grant.
@@ -397,6 +468,7 @@ fn pick_save(app: AppHandle, suggested: String) -> Option<String> {
 
 /// The user's PATH with this exe's folder present or absent. Entries are compared the way
 /// Windows does, ignoring case and a trailing separator; everything else is kept as written.
+#[cfg(any(windows, test))]
 fn user_path_with(path: &str, dir: &str, present: bool) -> String {
     let norm = |s: &str| s.trim_end_matches(['\\', '/']).to_lowercase();
     let mut entries: Vec<&str> = path.split(';').filter(|e| !e.is_empty() && norm(e) != norm(dir)).collect();
@@ -435,26 +507,26 @@ pub fn run() {
         std::process::exit(0);
     }
     // Help, version and bad flags answer here, before a second launch could hand them to the first.
-    if let Err(answer) = parse_launch(&std::env::args().collect::<Vec<_>>(), "") {
+    if let Err(answer) = parse_launch(&args(), "") {
         print_and_exit(answer);
     }
-    tauri::Builder::default()
+    let context = tauri::generate_context!();
+    let commands = commands();
+    let (state_thread, state_calls) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for invoke in state_calls {
+            commands(invoke);
+        }
+    });
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(macos::menu).on_menu_event(macos::on_menu_event);
+    builder
+        .manage(ArrivalQueue::default())
         // One process owns session.json. A second launch hands its files to the first and exits.
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             let Ok(launch) = parse_launch(&args, &cwd) else { return };
-            for file in &launch.files {
-                grant(app, file);
-            }
-            let _ = app.emit("open-files", &launch);
-            if let Some(window) = app.get_webview_window("main") {
-                if launch.background {
-                    // `slate add` must not pull you out of what you're doing. Flash the taskbar instead.
-                    let _ = window.request_user_attention(Some(tauri::UserAttentionType::Informational));
-                } else {
-                    let _ = window.unminimize();
-                    let _ = window.set_focus();
-                }
-            }
+            arrive(app, launch);
         }))
         // The window starts hidden and the page shows it once it has something to show, so there
         // is no white flash, and `slate add` with nothing running can file its tabs and leave
@@ -468,7 +540,16 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            macos::quit_through_the_window(app.handle());
+            let dir = app.path().app_local_data_dir()?;
+            create_private_dir(&dir)?; // the grants below are written there, maybe before the page asks for anything
+            app.manage(StateStore(Mutex::new(state::StateFiles::new(vault::platform(&dir)))));
             app.manage(GrantStore(Mutex::new(load_grants(app.handle()))));
+            let early: Vec<String> = app.state::<ArrivalQueue>().lock().unwrap().waiting.iter().flat_map(|l| l.files.clone()).collect();
+            for file in &early {
+                grant(app.handle(), file);
+            }
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 let background = this_launch().background;
@@ -486,40 +567,66 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .invoke_handler(tauri::generate_handler![
-            load_state,
-            save_state,
-            open_state,
-            take_set_aside,
-            read_file,
-            write_file,
-            file_stamp,
-            list_fonts,
-            launch,
-            pick_open,
-            pick_save
-        ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .invoke_handler(move |invoke| {
+            // State files get a thread of their own: disk, encryption and a keyring prompt would stall
+            // the window, and on a pool two saves of one file could land in the wrong order.
+            if matches!(invoke.message.command(), "load_state" | "save_state" | "take_set_aside") {
+                return state_thread.send(invoke).is_ok();
+            }
+            commands(invoke)
+        })
+        .build(context)
+        .expect("error while building tauri application")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                let files: Vec<String> =
+                    urls.iter().filter_map(|url| url.to_file_path().ok()).map(|path| path.to_string_lossy().into_owned()).collect();
+                if !files.is_empty() {
+                    arrive(_app, Launch { files, ..Default::default() });
+                }
+            }
+        });
+}
+
+type Commands = fn(tauri::ipc::Invoke) -> bool;
+
+fn commands() -> Commands {
+    tauri::generate_handler![
+        load_state,
+        save_state,
+        open_state,
+        take_set_aside,
+        read_file,
+        write_file,
+        file_stamp,
+        list_fonts,
+        launch,
+        take_arrivals,
+        pick_open,
+        pick_save
+    ]
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{decode, encode, parse_launch, set_aside, take_set_aside, Launch};
+    use super::{decode, encode, parse_launch, Arrivals, Launch};
 
     #[test]
-    fn a_state_file_set_aside_is_kept_and_reported_once() {
-        let dir = std::env::temp_dir().join(format!("slate-aside-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("ws-x-1.json");
-        std::fs::write(&file, "slate-dpapi1\ngarbage").unwrap();
-        set_aside(&file, "couldn't be decrypted");
-        let notes = take_set_aside();
-        assert!(!file.exists());
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1); // kept, under another name
-        assert!(notes.len() == 1 && notes[0].starts_with("ws-x-1.json couldn't be decrypted. It was kept as ws-x-1.corrupt-"), "{notes:?}");
-        assert!(take_set_aside().is_empty());
-        std::fs::remove_dir_all(&dir).unwrap();
+    fn files_that_arrive_while_the_page_loads_are_kept_for_it_once() {
+        let open = |file: &str| Launch { files: vec![file.into()], ..Default::default() };
+        let queued = Launch { background: true, ..open("queued.md") };
+        let mut arrivals = Arrivals::default();
+        arrivals.add(&queued);
+        arrivals.add(&open("clicked.md"));
+        // Double-clicked with slate closed. `slate add` must not turn this start into one that quits.
+        assert_eq!(arrivals.first(Launch::default()), open("clicked.md"));
+        assert_eq!(arrivals.first(Launch::default()), Launch::default());
+        arrivals.add(&open("late.md"));
+        assert_eq!(arrivals.first(open("named.md")), open("named.md")); // the command line wins
+        assert_eq!(arrivals.take(), [queued, open("late.md")]);
+        arrivals.add(&open("live.md")); // the page hears these as events
+        assert!(arrivals.take().is_empty());
     }
 
     #[test]
@@ -572,21 +679,36 @@ mod tests {
         println!("{} families, {} monospace, nerd fonts: {:?}", fonts.len(), fonts.iter().filter(|f| f.mono).count(), nerd);
     }
 
+    #[cfg(not(windows))]
+    #[test]
+    fn list_fonts_finds_the_installed_families() {
+        let fonts = super::list_fonts();
+        println!("{} families, {} monospace", fonts.len(), fonts.iter().filter(|f| f.mono).count());
+        assert!(fonts.iter().any(|f| f.mono) && fonts.iter().any(|f| !f.mono));
+        assert!(fonts.windows(2).all(|pair| pair[0].name != pair[1].name));
+    }
+
     #[test]
     fn the_command_line_is_parsed_into_a_launch() {
-        let parse = |args: &[&str]| parse_launch(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>(), r"C:\work");
+        // Written with Windows paths; elsewhere the same rules hold with / for C:\ and \.
+        let native = |path: &str| if cfg!(windows) { path.to_string() } else { path.replace("C:", "").replace('\\', "/") };
+        let parse = |args: &[&str]| parse_launch(&args.iter().map(|a| native(a)).collect::<Vec<_>>(), &native(r"C:\work"));
         let launch = |args: &[&str]| parse(args).unwrap();
         let plain = launch(&["slate.exe", "notes.txt", r"C:\abs\todo.md"]);
-        assert_eq!(plain.files, [r"C:\work\notes.txt", r"C:\abs\todo.md"]);
+        assert_eq!(plain.files, [native(r"C:\work\notes.txt"), native(r"C:\abs\todo.md")]);
         assert!(!plain.background && !plain.read && !plain.scratch && plain.workspace.is_none());
         assert_eq!(
             launch(&["slate.exe", "add", "--read", "PLAN.md"]),
-            Launch { files: vec![r"C:\work\PLAN.md".into()], read: true, scratch: false, background: true, workspace: None }
+            Launch { files: vec![native(r"C:\work\PLAN.md")], read: true, scratch: false, background: true, workspace: None }
         );
         // -w with no repository anywhere makes the folder slate was run from the workspace
-        assert_eq!(launch(&["slate.exe", "-w", "PLAN.md"]).workspace.as_deref(), Some(r"C:\work"));
+        assert_eq!(launch(&["slate.exe", "-w", "PLAN.md"]).workspace, Some(native(r"C:\work")));
         assert_eq!(parse(&["slate.exe", "-h"]).unwrap_err().0, 0);
         assert_eq!(parse(&["slate.exe", "--nope", "x.md"]).unwrap_err().0, 2);
+        // a help flag on Windows, the path of a file elsewhere
+        assert_eq!(parse(&["slate", "/?"]).is_err(), cfg!(windows));
+        #[cfg(unix)]
+        assert_eq!(parse_launch(&["slate".into(), "-w".into()], "/").unwrap().workspace.as_deref(), Some("/"));
         // "add" is only a verb in first position; anywhere else it is a file called add
         assert_eq!(launch(&["slate.exe", "x.md", "add"]).files.len(), 2);
     }
