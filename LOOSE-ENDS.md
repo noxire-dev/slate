@@ -103,7 +103,8 @@ Found on the way and fixed, each with a check in `session.test.ts` or `scripts/v
 
 ## Releases (2026-12-27)
 
-- [ ] A tag `v<version>` publishes all installers and their checksums (`ci.yml`). The Mac app is now one download for both chips, with an ad-hoc signature. Written, not yet run: the Mac part runs on the next push, the publishing on the first tag.
+- [x] A tag `v<version>` publishes all installers and their checksums (`ci.yml`). The Mac app is one download for both chips, with an ad-hoc signature. 0.1.0 went out this way on 2026-12-28; its files were downloaded without a login and match their checksums.
+- [ ] Nobody has opened the downloaded .dmg on a real Mac, so the way past the first-launch block is untested. The Intel half is built but has never been run.
 
 ## Costly
 
